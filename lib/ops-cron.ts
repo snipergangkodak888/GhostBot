@@ -6,7 +6,7 @@ import { formatLaunchDaySchedule, getLaunchesForDay, launchDateKey, LAUNCH_TIME_
 import { ensureDailyTradingFeeExpectations, valuePendingRevenueReceipts } from "@/lib/revenue-service"
 import { activateScheduledProject, projectActivationReadiness, projectLaunchAt, projectLaunchDateKey, projectLaunchTimingStatus } from "@/lib/project-lifecycle"
 import { launchMethodLabel, normalizeLaunchMethod } from "@/lib/launch-method"
-import { operationalLaunchVenue } from "@/lib/launch-venues"
+import { launchLocation } from "@/lib/launch-venues"
 import { activeProjectReviewStart, DAILY_PROJECT_REVIEW_HOUR_ET, dailyProjectReviewButtons, dailyProjectReviewDateKey, dailyProjectReviewId, dailyProjectReviewText, type DailyProjectReviewRecord } from "@/lib/daily-project-review"
 import { reminderText } from "@/lib/reminder-text"
 
@@ -319,19 +319,7 @@ export async function processTentativeLaunchTimingFollowups(token: string, now: 
 
   for (const { recipient, projects: recipientProjects } of grouped.values()) {
     const lines = recipientProjects.map((project: any) => {
-      const chain = String(project.chain || project.revenueChain || "").toLowerCase()
-      const chainLabel = chain === "solana" ? "Solana"
-        : chain === "robinhood" ? "Robinhood"
-          : chain === "bnb" ? "BNB Chain"
-            : chain === "ethereum" ? "Ethereum"
-              : chain === "base" ? "Base"
-                : chain === "arc" ? "Arc"
-                  : chain === "elysium" ? "Elysium"
-                    : "Chain TBD"
-      const venue = (operationalLaunchVenue(project.launchVenue)?.name || String(project.launchVenueLabel || ""))
-        ?.replace(/^Uniswap\s+/i, "Uni ")
-        .replace(/\s*\(full range\)$/i, "")
-      const location = venue ? `${chainLabel}/${venue}` : chainLabel
+      const location = launchLocation(project)
       const method = normalizeLaunchMethod(project.launchMethod) ? ` · ${launchMethodLabel(project.launchMethod)}` : ""
       return `${escapeHtml(project.name || "Unnamed project")} · ${escapeHtml(location)}${escapeHtml(method)}`
     })
@@ -418,7 +406,7 @@ export async function processDueLaunchConfirmations(token: string, now: Date) {
     const text = [
       `🚀 <b>${escapeHtml(project.name || "Scheduled launch")}</b> was scheduled to launch now.`,
       "",
-      `${escapeHtml(project.launchVenue || "Launch venue not set")} · ${escapeHtml(readiness.chain || "chain not set")} · ${escapeHtml(readiness.quoteToken || "quote token not set")}`,
+      `${escapeHtml(launchLocation(project))} · ${escapeHtml(readiness.quoteToken || "quote token not set")}`,
       normalizeLaunchMethod(project.launchMethod) ? `Method: ${escapeHtml(launchMethodLabel(project.launchMethod))}` : "Method: not selected",
       `Scheduled: ${telegramLocalDateTime(launchAt, project.launchTimeZone || EST_TIME_ZONE)}`,
       readiness.ready ? "✅ Activation setup is complete." : `⚠️ Before activation: ${escapeHtml(readiness.missing.join(", "))}.`,

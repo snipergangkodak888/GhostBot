@@ -1,5 +1,5 @@
 import { getDb } from "@/lib/db"
-import { OPERATIONAL_LAUNCH_VENUES } from "@/lib/launch-venues"
+import { OPERATIONAL_LAUNCH_VENUES, REVENUE_CHAIN_BY_LAUNCH_CHAIN } from "@/lib/launch-venues"
 import { cleanRevenueChain } from "@/lib/revenue-projects"
 import { dateKeyInTimeZone, TEAM_TIME_ZONE } from "@/lib/team-timezone"
 
@@ -7,16 +7,6 @@ export const PROJECT_STATUSES = ["scheduled", "active", "inactive"] as const
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number]
 export const PROJECT_LAUNCH_TIMING_STATUSES = ["tentative", "confirmed"] as const
 export type ProjectLaunchTimingStatus = (typeof PROJECT_LAUNCH_TIMING_STATUSES)[number]
-
-const CHAIN_BY_LAUNCH_CHAIN = {
-  sol: "solana",
-  eth: "ethereum",
-  bsc: "bnb",
-  base: "base",
-  rh: "robinhood",
-  arc: "arc",
-  elysium: "elysium",
-} as const
 
 function validDate(value: unknown) {
   const date = value instanceof Date ? value : new Date(String(value || ""))
@@ -77,32 +67,37 @@ export function cleanLaunchProjectName(value: unknown) {
   return cleaned
 }
 
+function launchVenueAliases(venue: (typeof OPERATIONAL_LAUNCH_VENUES)[number]) {
+  const aliases = [venue.id, venue.name]
+  const version = venue.name.match(/^Uniswap (V[234])\b/i)?.[1]
+  if (version) aliases.push("uni " + version, "uniswap " + version)
+  if (venue.id === "pumpfun") aliases.push("pump fun")
+  if (venue.id === "aero") aliases.push("aerodrome")
+  if (venue.id === "fourmeme") aliases.push("four meme")
+  return aliases
+}
+
 export function cleanLaunchProjectNameFromRequest(value: unknown, request: unknown) {
   let cleaned = cleanLaunchProjectName(value)
-  const original = cleaned
   const config = inferLaunchConfiguration(request)
-  if (!config.launchVenue || !cleaned) return cleaned
+  if ((!config.launchVenue && config.chain !== "xlayer") || !cleaned) return cleaned
   const venue = OPERATIONAL_LAUNCH_VENUES.find((pad) => pad.id === config.launchVenue)
   const terms = new Set<string>([
-    venue?.id || "",
-    venue?.name || "",
-    venue?.id === "pumpfun" ? "pump fun" : "",
-    venue?.id === "fourmeme" ? "four meme" : "",
-    venue?.id === "aero" ? "aerodrome" : "",
-    ...(venue?.id.includes("-v3") ? ["univ3", "uni v3"] : []),
+    ...(venue ? launchVenueAliases(venue) : []),
     config.chain,
-    config.chain === "solana" ? "solana" : "",
+    ...(config.chain === "xlayer" ? ["X Layer", "X Layer chain", "X Layer mainnet", "Uniswap"] : []),
     config.chain === "bnb" ? "bsc" : "",
     config.quoteToken,
+    ...(config.quoteToken ? [config.quoteToken + " quote", config.quoteToken + " quote token"] : []),
   ].filter(Boolean))
   const suffixPattern = Array.from(terms).sort((a, b) => b.length - a.length).map(escapedPattern).join("|")
   if (!suffixPattern) return cleaned
   for (let index = 0; index < 6; index++) {
     const next = cleaned.replace(new RegExp(`(?:\\s|[/·|,-])+(?:${suffixPattern})$`, "i"), "").trim()
     if (!next || next === cleaned) break
-    cleaned = next
+    cleaned = next.replace(/\s+(?:on|via|with)$/i, "")
   }
-  return cleanLaunchProjectName(cleaned !== original ? cleaned.replace(/\s+on$/i, "") : cleaned)
+  return cleanLaunchProjectName(cleaned)
 }
 
 export function inferLaunchConfiguration(text: unknown) {
@@ -114,20 +109,16 @@ export function inferLaunchConfiguration(text: unknown) {
         : /\brobinhood(?: chain)?\b/i.test(raw) ? "robinhood"
           : /\barc(?: chain| mainnet)?\b/i.test(raw) ? "arc"
             : /\belysium(?: chain| mainnet)?\b/i.test(raw) ? "elysium"
-              : /\b(?:ethereum|mainnet)\b/i.test(raw) ? "ethereum"
-                : ""
+              : /\bx[\s-]*layer\b/i.test(raw) ? "xlayer"
+                : /\b(?:ethereum|mainnet)\b/i.test(raw) ? "ethereum"
+                  : ""
   const venue = OPERATIONAL_LAUNCH_VENUES.find((pad) => {
-    if (explicitChain && CHAIN_BY_LAUNCH_CHAIN[pad.chainId] !== explicitChain) return false
-    const aliases = [pad.id, pad.name]
-    if (pad.id.includes("-v3")) aliases.push("univ3", "uni v3", "uniswap v3")
-    if (pad.id === "pumpfun") aliases.push("pump fun")
-    if (pad.id === "aero") aliases.push("aerodrome")
-    if (pad.id === "fourmeme") aliases.push("four meme")
-    return aliases.some((alias) => new RegExp(`\\b${escapedPattern(alias)}\\b`, "i").test(lower))
+    if (explicitChain && REVENUE_CHAIN_BY_LAUNCH_CHAIN[pad.chainId] !== explicitChain) return false
+    return launchVenueAliases(pad).some((alias) => new RegExp(`\\b${escapedPattern(alias)}\\b`, "i").test(lower))
   })
-  const chain = cleanRevenueChain(explicitChain || (venue ? CHAIN_BY_LAUNCH_CHAIN[venue.chainId] : ""))
-  const quoteMatch = raw.match(/\b(SOL|ETH|BNB|HYPE|USDC|USDT)\s+(?:quote(?:\s+token)?|pair)\b/i)
-    || raw.match(/\b(?:quote(?:\s+token)?|quoted\s+in|pair(?:ed)?\s+with)\s*(?:is|:)?\s*(SOL|ETH|BNB|HYPE|USDC|USDT)\b/i)
+  const chain = cleanRevenueChain(explicitChain || (venue ? REVENUE_CHAIN_BY_LAUNCH_CHAIN[venue.chainId] : ""))
+  const quoteMatch = raw.match(/\b(SOL|ETH|BNB|HYPE|OKB|USDC|USDT)\s+(?:quote(?:\s+token)?|pair)\b/i)
+    || raw.match(/\b(?:quote(?:\s+token)?|quoted\s+in|pair(?:ed)?\s+with)\s*(?:is|:)?\s*(SOL|ETH|BNB|HYPE|OKB|USDC|USDT)\b/i)
   const customQuoteMatch = raw.match(/\bcustom\s+quote(?:\s+token)?\s*(?:is|:)?\s*([A-Z0-9][A-Z0-9._-]{0,19})\b/i)
   const quoteTokenAddress = raw.match(/\b(?:ca|contract(?:\s+address)?|token\s+address)\s*(?:is|:)?\s*(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})\b/i)?.[1] || ""
   const quoteToken = String(customQuoteMatch?.[1] || quoteMatch?.[1] || venue?.symbol || "").toUpperCase()

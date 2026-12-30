@@ -25,7 +25,7 @@ import { confirmConsolidationCandidate, getConsolidationCandidate, rejectConsoli
 import { isGlobalRevenueFeeType, type FeeType } from "@/lib/revenue-types"
 import { receiptAvailableAmount, receiptAvailableUsd } from "@/lib/revenue-allocations"
 import { LAUNCH_CHAINS, type LaunchChainId } from "@/lib/launch-math"
-import { operationalLaunchVenue, operationalVenuesForChain } from "@/lib/launch-venues"
+import { launchLocation, operationalLaunchVenue, operationalVenuesForChain } from "@/lib/launch-venues"
 import { dailyProjectReviewButtons, dailyProjectReviewId, dailyProjectReviewText, type DailyProjectReviewRecord } from "@/lib/daily-project-review"
 import { isMeteora, validateBundleWalletCount } from "@/lib/launch-reports/meteora"
 import { launchTaxConfig, launchTaxPercent, validateLaunchTax } from "@/lib/launch-reports/tax"
@@ -1205,22 +1205,6 @@ function calendarTimeLabel(value: Date) {
   return `${new Intl.DateTimeFormat("en-US", { timeZone: TEAM_TIME_ZONE, hour: "numeric", minute: "2-digit" }).format(value)} ET`
 }
 
-function calendarLaunchLocation(project: any) {
-  const chain = String(project.chain || project.revenueChain || "").toLowerCase()
-  const chainLabel = chain === "solana" ? "Solana"
-    : chain === "robinhood" ? "Robinhood"
-      : chain === "bnb" ? "BNB Chain"
-        : chain === "ethereum" ? "Ethereum"
-          : chain === "base" ? "Base"
-            : chain === "arc" ? "Arc"
-              : chain === "elysium" ? "Elysium"
-                : "Chain TBD"
-  const venue = (operationalLaunchVenue(project.launchVenue)?.name || String(project.launchVenueLabel || ""))
-    ?.replace(/^Uniswap\s+/i, "Uni ")
-    .replace(/\s*\(full range\)$/i, "")
-  return venue ? `${chainLabel}/${venue}` : chainLabel
-}
-
 async function calendarRows(requestedDateKey?: string) {
   const db = await getDb()
   const projects = await db.collection("opsProjects").find({ status: { $ne: "inactive" } }).toArray()
@@ -1237,7 +1221,7 @@ async function sendCalendar(token: string, chatId: number | string, requestedDat
   const { launches, targetDate, today } = await calendarRows(requestedDateKey)
   const launchLines = launches.map(({ project, launchAt }: any) => {
     const timing = launchAt ? calendarTimeLabel(launchAt) : "TBD"
-    const location = calendarLaunchLocation(project)
+    const location = launchLocation(project)
     const method = normalizeLaunchMethod(project.launchMethod) ? ` · ${launchMethodLabel(project.launchMethod)}` : ""
     return `${timing} — ${project.name} · ${location}${method}`
   })
@@ -1268,7 +1252,7 @@ async function showCalendarLaunchEditor(token: string, chatId: number | string, 
   const scheduleVersion = Number(project.scheduleVersion || 0)
   const dateKey = projectLaunchDateKey(project, TEAM_TIME_ZONE) || dateKeyInTimeZone(new Date(), TEAM_TIME_ZONE)
   const launchAt = projectLaunchAt(project)
-  const location = calendarLaunchLocation(project)
+  const location = launchLocation(project)
   const method = normalizeLaunchMethod(project.launchMethod) ? ` · ${launchMethodLabel(project.launchMethod)}` : ""
   const timing = launchAt ? calendarTimeLabel(launchAt) : "TBD"
   const scheduled = ["scheduled", "in_progress"].includes(String(project.status || ""))
@@ -2861,6 +2845,7 @@ async function handleCallback(token: string, chatId: number | string, telegramId
         quoteTokenAddress: "",
         quoteTokenDecimals: null,
         launchVenue: venueStillMatches ? currentVenue?.id : "",
+        launchVenueLabel: venueStillMatches ? currentVenue?.name : "",
         launchFundingAsset: venueStillMatches ? currentVenue?.symbol : "",
         dailyTradingFeeEnabled: true,
         dailyTradingFeeUsd: Number(launchAction.payload?.dailyTradingFeeUsd || 500),
@@ -2891,7 +2876,7 @@ async function handleCallback(token: string, chatId: number | string, telegramId
     }
     if (action === "setvenue") {
       const selection = launchVenueSelection(extra)
-      if (!selection) return workflowReply("⚠️ That launchpad / DEX is not available.")
+      if (!selection || selection.chain !== launchAction.payload?.chain) return workflowReply("⚠️ That launchpad / DEX is not available for the selected chain.")
       launchAction = await updateLaunchSetupAction(db, launchAction, selection)
       if (launchAction.guidedWizard) {
         return showLaunchSetupPicker(token, chatId, messageId, `Choose the quote token for ${String(launchAction.payload?.name || "this launch")}:`, [

@@ -26,6 +26,7 @@ const CHAIN_COLOR_MARKERS: Record<RevenueChain, string> = {
   robinhood: "🟢",
   arc: "⚪",
   elysium: "🟢",
+  xlayer: "⚫",
 }
 
 export function revenueChainLabel(chain: RevenueChain) {

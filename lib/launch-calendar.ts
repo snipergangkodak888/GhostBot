@@ -1,7 +1,7 @@
 import { getDb } from "@/lib/db"
 import { projectLaunchAt, projectLaunchDateKey } from "@/lib/project-lifecycle"
 import { launchMethodLabel, normalizeLaunchMethod } from "@/lib/launch-method"
-import { operationalLaunchVenue } from "@/lib/launch-venues"
+import { launchLocation } from "@/lib/launch-venues"
 
 export const LAUNCH_TIME_ZONE = "America/New_York"
 
@@ -41,22 +41,6 @@ function launchTimeLabel(value: string | Date) {
     hour: "numeric",
     minute: "2-digit",
   }).format(date) + " ET"
-}
-
-function launchLocation(project: any) {
-  const chain = String(project.chain || project.revenueChain || "").toLowerCase()
-  const chainLabel = chain === "solana" ? "Solana"
-    : chain === "robinhood" ? "Robinhood"
-      : chain === "bnb" ? "BNB Chain"
-        : chain === "ethereum" ? "Ethereum"
-          : chain === "base" ? "Base"
-            : chain === "arc" ? "Arc"
-              : chain === "elysium" ? "Elysium"
-                : "Chain TBD"
-  const venue = (operationalLaunchVenue(project.launchVenue)?.name || String(project.launchVenueLabel || ""))
-    ?.replace(/^Uniswap\s+/i, "Uni ")
-    .replace(/\s*\(full range\)$/i, "")
-  return venue ? `${chainLabel}/${venue}` : chainLabel
 }
 
 export async function getLaunchesForDay(value: string | Date) {

@@ -85,7 +85,7 @@ function localRequire(id) {
     launchMethodLabel: (value) => value === "sumo" ? "Sumo" : value === "other_mm_plugin" ? "Other MM plugin" : "Not selected",
   }
   if (id === "@/lib/launch-venues") return {
-    operationalLaunchVenue: (id) => id === "pumpfun" ? { name: "Pump.fun" } : id === "uni-rh-v2" ? { name: "Uniswap V2" } : null,
+    launchLocation: (project) => project.chain === "robinhood" ? "Robinhood/Uni V2" : "Solana/Pump.fun",
   }
   if (id === "@/lib/daily-project-review") return {
     DAILY_PROJECT_REVIEW_HOUR_ET: 20,

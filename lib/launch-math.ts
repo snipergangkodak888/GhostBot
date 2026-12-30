@@ -3,7 +3,7 @@
  * curve-lab-math.js modules. Amounts use whole quote assets and whole tokens.
  */
 
-export type LaunchChainId = "sol" | "eth" | "bsc" | "base" | "rh" | "arc" | "elysium"
+export type LaunchChainId = "sol" | "eth" | "bsc" | "base" | "rh" | "arc" | "elysium" | "xlayer"
 export type LaunchPadType = "curve" | "amm"
 
 export type LaunchPad = {
@@ -30,6 +30,7 @@ export const LAUNCH_CHAINS: Array<{ id: LaunchChainId; name: string }> = [
   { id: "rh", name: "Robinhood Chain" },
   { id: "arc", name: "Arc" },
   { id: "elysium", name: "Elysium" },
+  { id: "xlayer", name: "X Layer" },
 ]
 
 // These reserve values are carried over from the supplied simulator.

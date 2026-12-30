@@ -13,11 +13,7 @@ function loadTypeScriptModule(path, overrides = {}) {
   const module = { exports: {} }
   const localRequire = (id) => {
     if (Object.hasOwn(overrides, id)) return overrides[id]
-    if (id === "@/lib/revenue-types") return {
-      REVENUE_CHAINS: ["ethereum", "base", "bnb", "robinhood", "solana", "arc", "elysium"],
-      REVENUE_WALLET_ROLES: ["revenue", "treasury"],
-      isGlobalRevenueFeeType: (value) => ["fee_rebate", "sumo_ref_claim"].includes(String(value || "")),
-    }
+    if (id === "@/lib/revenue-types") return loadTypeScriptModule("lib/revenue-types.ts")
     if (id === "@/lib/db") return { getDb: async () => { throw new Error("Database access is not used by this unit test") } }
     if (id === "@/lib/team-timezone") return { teamDateKey: () => "2026-08-20" }
     if (["@/lib/revenue-forward-identity", "@/lib/revenue-match-preview", "@/lib/revenue-allocations"].includes(id)) return loadTypeScriptModule(id.replace("@/", "") + ".ts")
@@ -403,6 +399,31 @@ assert.equal(elysiumNative.receipts[0].amount, 1)
 // Literal minimized form of the live QuickNode evmWalletFilter receipt payload.
 const addressTopic = (address) => `0x${address.slice(2).padStart(64, "0")}`
 const erc20Topic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+assert.equal(quicknode.cleanWebhookChain("xlayer-testnet"), null)
+assert.equal(quicknode.cleanWebhookChain("x-layer-mainnet"), "xlayer")
+const xlayerReceipts = quicknode.normalizeQuickNodeRevenuePayload({
+  matchingTransactions: [{ to: evmWallet, from: evmSender, hash: "0xokb", value: "0x0de0b6b3a7640000" }],
+  matchingReceipts: [{ status: "0x1", transactionHash: "0xusdc", logs: [{
+    address: "0xB6CEceAB302E2E4948951eE7843FC24E92933061",
+    topics: [erc20Topic, addressTopic(evmSender), addressTopic(evmWallet)],
+    data: "0x1dcd6500", logIndex: "0x3", transactionHash: "0xusdc",
+  }] }],
+}, "xlayer-mainnet")
+const failedTransfer = { to: evmWallet, from: evmSender, hash: "0xfA", value: "0x0de0b6b3a7640000" }
+for (const failed of [
+  { matchingTransactions: [{ ...failedTransfer, status: "0x0" }] },
+  { matchingTransactions: [failedTransfer], matchingReceipts: [{ transactionHash: "0xfa", status: "0x0" }] },
+]) assert.equal(quicknode.normalizeQuickNodeRevenuePayload(failed, "xlayer").receipts.length, 0)
+assert.equal(xlayerReceipts.rejected, 0)
+assert.deepEqual(Array.from(xlayerReceipts.receipts, r => [r.chain, r.asset, r.amount]), [
+  ["xlayer", "OKB", 1], ["xlayer", "USDC", 500],
+])
+assert.equal(xlayerReceipts.receipts[1].amountUsd, 500)
+assert.equal(explorer.revenueTransactionUrl("xlayer", "0xabc"), "https://www.okx.com/web3/explorer/xlayer/tx/0xabc")
+const okbFee = parser.parseFeeMessage("We took 2.5 OKB from the market maker balance")
+assert.equal(okbFee.grossAsset, "OKB")
+assert.equal(okbFee.expectedAssetAmount, 2.5)
+
 const evmUsdc = quicknode.normalizeQuickNodeRevenuePayload({
   matchingTransactions: null,
   matchingReceipts: [{
@@ -592,6 +613,12 @@ assert.equal(consolidation.consolidationPairMatches(
 // Regression: SOL-pair project cashes out USDC through two privacy-wallet arrivals.
 const customQuote = loadTypeScriptModule("lib/custom-quote-token.ts")
 const projectsModule = loadTypeScriptModule("lib/revenue-projects.ts", { "@/lib/custom-quote-token": customQuote })
+const xlayerConfig = projectsModule.cleanProjectFeeFields({ chain: "X Layer" })
+assert.deepEqual(Array.from(xlayerConfig.acceptedRevenueAssets), ["OKB", "USDC"])
+for (const receipt of xlayerReceipts.receipts) {
+  assert.equal(projectsModule.projectAcceptsReceipt(xlayerConfig, receipt), true)
+  assert.equal(projectsModule.projectAcceptsReceipt({ ...xlayerConfig, chain: "base" }, receipt), false)
+}
 const forwardIdentity = loadTypeScriptModule("lib/revenue-forward-identity.ts")
 const previewModule = loadTypeScriptModule("lib/revenue-match-preview.ts", { "@/lib/revenue-allocations": allocations })
 const oldWwr = { _id: "wwr", name: "WWR", status: "active", chain: "solana", quoteToken: "SOL", quoteAssets: ["SOL"], dailyTradingFeeEnabled: true }

@@ -7,6 +7,7 @@ const EXPLORER_TX_BASE: Record<RevenueChain, string> = {
   robinhood: "https://robinhoodchain.blockscout.com/tx/",
   arc: "https://explorer.arc.io/tx/",
   elysium: "https://elysium.kinetiq.xyz/tx/",
+  xlayer: "https://www.okx.com/web3/explorer/xlayer/tx/",
   solana: "https://solscan.io/tx/",
 }
 

@@ -5,6 +5,7 @@ import { deleteProjectCascade, renameProject } from '@/lib/platform-data'
 import { cleanProjectFeeFields } from '@/lib/revenue-projects'
 import { activationLifecycleFields, normalizeProjectStatus, projectActivationReadiness, projectLaunchAt, scheduledLifecycleFields } from '@/lib/project-lifecycle'
 import { parseTeamDateTime } from '@/lib/team-timezone'
+import { operationalLaunchVenue } from '@/lib/launch-venues'
 import { normalizeLaunchMethod } from '@/lib/launch-method'
 import { resolveCustomQuoteToken } from '@/lib/custom-quote-token'
 
@@ -55,6 +56,9 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   if (Array.isArray(body.tags)) update.tags = body.tags.map(String)
   for (const key of ['launchTimeZone', 'launchVenue', 'launchFundingAsset']) {
     if (typeof body[key] === 'string') update[key] = body[key].trim()
+  }
+  if (update.launchVenue !== undefined && update.launchVenue !== existing.launchVenue) {
+    update.launchVenueLabel = operationalLaunchVenue(update.launchVenue)?.name || ''
   }
   if (body.launchMethod !== undefined) update.launchMethod = normalizeLaunchMethod(body.launchMethod) || ''
   if (body.referrerStatus !== undefined || body.referrer !== undefined || body.referrerAccountId !== undefined) {

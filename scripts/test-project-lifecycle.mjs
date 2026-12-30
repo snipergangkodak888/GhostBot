@@ -33,22 +33,17 @@ const db = {
   },
 }
 
-const source = fs.readFileSync("lib/project-lifecycle.ts", "utf8")
-const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-const module = { exports: {} }
+function load(path) {
+  const source = fs.readFileSync(path, "utf8")
+  const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const module = { exports: {} }
+  vm.runInNewContext(`(function (exports, require, module) { ${output}\n})(module.exports, require, module)`, { module, require: localRequire, Intl, Date, process: { env: {} } })
+  return module.exports
+}
 
 function localRequire(id) {
   if (id === "@/lib/db") return { getDb: async () => db }
-  if (id === "@/lib/launch-venues") return { OPERATIONAL_LAUNCH_VENUES: [
-    { id: "pumpfun", name: "Pump.fun", chainId: "sol", symbol: "SOL" },
-    { id: "aero", name: "Aerodrome", chainId: "base", symbol: "ETH" },
-    { id: "uni-rh-v4", name: "Uniswap V4", chainId: "rh", symbol: "ETH" },
-    { id: "pons", name: "Pons V2", chainId: "rh", symbol: "ETH" },
-    { id: "montra", name: "Montra", chainId: "elysium", symbol: "HYPE" },
-    { id: "volta", name: "Volta", chainId: "elysium", symbol: "HYPE" },
-    { id: "ascend", name: "Ascend", chainId: "elysium", symbol: "HYPE" },
-  ] }
-  if (id === "@/lib/revenue-projects") return { cleanRevenueChain: (value) => ["solana", "base", "ethereum", "bnb", "robinhood", "elysium"].includes(String(value)) ? String(value) : "" }
+  if (["@/lib/launch-venues", "@/lib/launch-math", "@/lib/revenue-projects", "@/lib/revenue-types", "@/lib/custom-quote-token"].includes(id)) return load(`${id.slice(2)}.ts`)
   if (id === "@/lib/team-timezone") return {
     TEAM_TIME_ZONE: "America/New_York",
     dateKeyInTimeZone: (date, timeZone) => {
@@ -60,8 +55,7 @@ function localRequire(id) {
   throw new Error(`Unexpected import: ${id}`)
 }
 
-vm.runInNewContext(`(function (exports, require, module) { ${output}\n})(module.exports, require, module)`, { module, require: localRequire, Intl, Date })
-const lifecycle = module.exports
+const lifecycle = load("lib/project-lifecycle.ts")
 
 const inferred = lifecycle.inferLaunchConfiguration("Schedule KOLcoin on Pump.fun / Solana with SOL quote token")
 assert.deepEqual(JSON.parse(JSON.stringify(inferred)), { launchVenue: "pumpfun", launchVenueLabel: "Pump.fun", launchFundingAsset: "SOL", chain: "solana", quoteToken: "SOL" })
@@ -72,6 +66,29 @@ assert.deepEqual(JSON.parse(JSON.stringify(lifecycle.inferLaunchConfiguration("T
 for (const venue of ["Montra", "Volta", "Ascend"]) {
   assert.deepEqual(JSON.parse(JSON.stringify(lifecycle.inferLaunchConfiguration(`Schedule Nova on Elysium ${venue}`))), { launchVenue: venue.toLowerCase(), launchVenueLabel: venue, launchFundingAsset: "HYPE", chain: "elysium", quoteToken: "HYPE" })
 }
+for (const [details, venue] of [
+  ["on VECT", "vect"],
+  ["on X Layer via Flap", "flap-xlayer"],
+  ["on xlayer uni v2", "uni-xlayer-v2"],
+  ["on X-Layer/Uniswap V3", "uni-xlayer-v3"],
+  ["on X Layer mainnet univ4", "uni-xlayer-v4"],
+]) {
+  const name = `Nova ${details}`
+  const request = `${name} launch tomorrow`
+  const config = lifecycle.inferLaunchConfiguration(request)
+  assert.equal(config.chain, "xlayer")
+  assert.equal(config.launchVenue, venue)
+  assert.equal(config.quoteToken, "OKB")
+  assert.equal(lifecycle.cleanLaunchProjectNameFromRequest(name, request), "Nova")
+}
+assert.equal(lifecycle.inferLaunchConfiguration("Nova on X Layer Flap with USDC quote").quoteToken, "USDC")
+assert.equal(lifecycle.cleanLaunchProjectNameFromRequest("Nova on X Layer Flap with USDC quote", "Nova on X Layer Flap with USDC quote launch tomorrow"), "Nova")
+assert.equal(lifecycle.inferLaunchConfiguration("Nova on X Layer Uniswap").launchVenue, "")
+assert.equal(lifecycle.cleanLaunchProjectNameFromRequest("Nova on X Layer Uniswap", "Nova on X Layer Uniswap launch tomorrow"), "Nova")
+assert.equal(lifecycle.inferLaunchConfiguration("Nova on X Layer with OKB quote").quoteToken, "OKB")
+assert.equal(lifecycle.inferLaunchConfiguration("Nova on Flap").launchVenue, "flap")
+assert.equal(lifecycle.inferLaunchConfiguration("Nova on Robinhood Flap").launchVenue, "flap-rh")
+assert.equal(lifecycle.inferLaunchConfiguration("Nova on Uniswap V4").launchVenue, "uni-rh-v4")
 assert.equal(lifecycle.cleanLaunchProjectName("add KOLCOIN"), "KOLCOIN")
 assert.equal(lifecycle.cleanLaunchProjectName("please schedule the project alpha coin"), "Alpha Coin")
 assert.equal(lifecycle.cleanLaunchProjectNameFromRequest("SnapGame pumpfun sol", "SnapGame pumpfun sol launch at 5:10 pm ET today"), "SnapGame")

@@ -10,6 +10,7 @@ const ASSET_ALIASES: Record<string, string> = {
   eth: "ETH",
   ethereum: "ETH",
   bnb: "BNB",
+  okb: "OKB",
 }
 
 function parseCompactNumber(raw: string) {
@@ -27,19 +28,22 @@ function normalizeAsset(value: string | undefined) {
   return ASSET_ALIASES[normalized] || (normalized ? normalized.toUpperCase() : null)
 }
 
+const AMOUNT_WITH_ASSET = /([$]?\s*[\d,.]+(?:\s*[kmb])?)\s*(USDC|USD|SOL|ETH|BNB|OKB|dollars?)/i
+const AMOUNT_WITH_OPTIONAL_ASSET = `${AMOUNT_WITH_ASSET.source}?`
+const CASHOUT_PATTERNS = [
+  new RegExp(String.raw`(?:a\s+)?total\s+of\s+${AMOUNT_WITH_OPTIONAL_ASSET}\s+was\s+withdrawn`, "i"),
+  new RegExp(String.raw`(?:gross|total|cashout)\s*(?:cashout|amount)?\s*[:=-]?\s*${AMOUNT_WITH_ASSET.source}`, "i"),
+  new RegExp(String.raw`(?:withdrawn|withdrew|removed)\s+${AMOUNT_WITH_ASSET.source}`, "i"),
+  new RegExp(String.raw`${AMOUNT_WITH_ASSET.source}\s+(?:was\s+)?withdrawn`, "i"),
+]
+
 function amountMatches(text: string) {
-  const patterns = [
-    /(?:a\s+)?total\s+of\s+([$]?\s*[\d,.]+(?:\s*[kmb])?)\s*(USDC|USD|SOL|ETH|BNB|dollars?)?\s+was\s+withdrawn/i,
-    /(?:gross|total|cashout)\s*(?:cashout|amount)?\s*[:=-]?\s*([$]?\s*[\d,.]+(?:\s*[kmb])?)\s*(USDC|USD|SOL|ETH|BNB|dollars?)/i,
-    /(?:withdrawn|withdrew|removed)\s+([$]?\s*[\d,.]+(?:\s*[kmb])?)\s*(USDC|USD|SOL|ETH|BNB|dollars?)/i,
-    /([$]?\s*[\d,.]+(?:\s*[kmb])?)\s*(USDC|USD|SOL|ETH|BNB|dollars?)\s+(?:was\s+)?withdrawn/i,
-  ]
-  return patterns.map((pattern) => text.match(pattern)).find(Boolean) || null
+  return CASHOUT_PATTERNS.map((pattern) => text.match(pattern)).find(Boolean) || null
 }
 
 function explicitFixedFee(text: string, feeWords: RegExp) {
-  const before = text.match(new RegExp(`([$]?\\s*[\\d,.]+(?:\\s*[kmb])?)\\s*(USDC|USD|SOL|ETH|BNB|dollars?)?[^\\n.]{0,48}${feeWords.source}`, "i"))
-  const after = text.match(new RegExp(`${feeWords.source}[^\\n.]{0,48}?([$]?\\s*[\\d,.]+(?:\\s*[kmb])?)\\s*(USDC|USD|SOL|ETH|BNB|dollars?)?`, "i"))
+  const before = text.match(new RegExp(String.raw`${AMOUNT_WITH_OPTIONAL_ASSET}[^\n.]{0,48}${feeWords.source}`, "i"))
+  const after = text.match(new RegExp(String.raw`${feeWords.source}[^\n.]{0,48}?${AMOUNT_WITH_OPTIONAL_ASSET}`, "i"))
   const match = before || after
   if (!match) return null
   const amount = parseCompactNumber(match[1])
@@ -48,7 +52,7 @@ function explicitFixedFee(text: string, feeWords: RegExp) {
 }
 
 function looseAmount(text: string) {
-  const match = text.match(/([$]?\s*[\d,.]+(?:\s*[kmb])?)\s*(USDC|USD|SOL|ETH|BNB|dollars?)/i)
+  const match = text.match(AMOUNT_WITH_ASSET)
     || text.match(/(\$\s*[\d,.]+(?:\s*[kmb])?)/i)
     || text.match(/([\d,.]+(?:\s*[kmb])?)/i)
   if (!match) return null
@@ -59,7 +63,7 @@ function looseAmount(text: string) {
 
 function directMmRevenue(text: string) {
   const action = "(?:have\\s+)?(?:taken|took|removed|withdrew|withdrawn)"
-  const amount = "([$]?\\s*[\\d,.]+(?:\\s*[kmb])?)\\s*(USDC|USD|SOL|ETH|BNB|dollars?)?"
+  const amount = AMOUNT_WITH_OPTIONAL_ASSET
   const balance = "(?:from\\s+)?(?:the\\s+)?(?:mm|market\\s+maker)(?:\\s+balance)?"
   const before = text.match(new RegExp(`${action}[^\\n.]{0,36}?${amount}[^\\n.]{0,48}?${balance}`, "i"))
   const after = text.match(new RegExp(`${amount}[^\\n.]{0,48}?${action}[^\\n.]{0,48}?${balance}`, "i"))

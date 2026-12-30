@@ -27,6 +27,9 @@ const DEFAULT_TOKEN_REGISTRY: RevenueTokenRegistry = {
   base: {
     "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": { asset: "USDC", decimals: 6 },
   },
+  xlayer: {
+    "0xb6ceceab302e2e4948951ee7843fc24e92933061": { asset: "USDC", decimals: 6 },
+  },
   solana: {
     EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: { asset: "USDC", decimals: 6 },
   },
@@ -81,6 +84,11 @@ export function cleanWebhookChain(value: unknown): RevenueChain | null {
     "arc-mainnet": "arc",
     elysium: "elysium",
     "elysium-mainnet": "elysium",
+    xlayer: "xlayer",
+    "x layer": "xlayer",
+    "x-layer": "xlayer",
+    "xlayer-mainnet": "xlayer",
+    "x-layer-mainnet": "xlayer",
     sol: "solana",
     solana: "solana",
     "solana-mainnet": "solana",
@@ -214,6 +222,17 @@ function normalizedAddress(value: unknown, chain: RevenueChain) {
   return chain === "solana" ? address : address.toLowerCase()
 }
 
+const NATIVE_ASSETS: Record<RevenueChain, string> = {
+  ethereum: "ETH",
+  base: "ETH",
+  bnb: "BNB",
+  robinhood: "ETH",
+  solana: "SOL",
+  arc: "USDC",
+  elysium: "HYPE",
+  xlayer: "OKB",
+}
+
 function monitoredWallet(chain: RevenueChain, walletRole: RevenueWalletRole = "revenue") {
   if (walletRole === "treasury") return chain === "solana" ? SOLANA_TREASURY_WALLET : ""
   return chain === "solana" ? SOLANA_REVENUE_WALLET : EVM_REVENUE_WALLET
@@ -282,19 +301,25 @@ function normalizeEvmTemplatePayload(payload: any, chain: RevenueChain, walletRo
   const receipts: ReceiptInput[] = []
   let rejected = 0
 
+  // A reverted transfer can still have a nonzero transaction value.
+  const matchingReceipts = asArray(payload?.matchingReceipts)
+  const failedHashes = new Set(matchingReceipts
+    .filter((receipt) => integer(receipt?.status) === 0n)
+    .map((receipt) => String(receipt?.transactionHash || "").trim().toLowerCase()))
   for (const transaction of asArray(payload?.matchingTransactions)) {
     // Only the canonical system logs are accounting evidence on Arc. Using
     // transaction.value as well would duplicate native sends and miss internal
     // contract sends; failed transactions can also carry a nonzero value.
     if (chain === "arc") {
       const hash = String(transaction?.hash || transaction?.transactionHash || "").toLowerCase()
-      if (integer(transaction?.value) && !asArray(payload?.matchingReceipts).some((receipt) => String(receipt?.transactionHash || "").toLowerCase() === hash)) rejected += 1
+      if (integer(transaction?.value) && !matchingReceipts.some((receipt) => String(receipt?.transactionHash || "").toLowerCase() === hash)) rejected += 1
       continue
     }
     const value = integer(transaction?.value)
     const match = evmDirection(wallet, transaction?.from, transaction?.to)
     const transactionHash = String(transaction?.hash || transaction?.transactionHash || "").trim()
     const amount = value == null ? null : scaledInteger(value, 18)
+    if (integer(transaction?.status) === 0n || failedHashes.has(transactionHash.toLowerCase())) continue
     if (!wallet || !match || !transactionHash || value == null || value <= BigInt(0) || amount == null || amount <= 0) {
       rejected += 1
       continue
@@ -308,14 +333,14 @@ function normalizeEvmTemplatePayload(payload: any, chain: RevenueChain, walletRo
       eventIndex: -1,
       blockNumber: transaction?.blockNumber ?? null,
       blockTime: timeValue(transaction),
-      asset: chain === "bnb" ? "BNB" : chain === "elysium" ? "HYPE" : "ETH",
+      asset: NATIVE_ASSETS[chain],
       decimals: 18,
       amount,
       raw: transaction,
     }))
   }
 
-  for (const receipt of asArray(payload?.matchingReceipts)) {
+  for (const receipt of matchingReceipts) {
     if (integer(receipt?.status) === BigInt(0) || (chain === "arc" && integer(receipt?.status) !== BigInt(1))) {
       rejected += 1
       continue
@@ -523,9 +548,9 @@ function itemReceipt(item: any, chain: RevenueChain, walletRole: RevenueWalletRo
   if (tokenAddress && !metadata) return null
   const decimals = metadata?.decimals ?? (item.decimals == null ? null : Number(item.decimals))
   const rawAmount = item.amount ?? item.changeAmount ?? item.uiAmount ?? item.tokenAmount ?? item.value
-  const asset = String(metadata?.asset ?? item.asset ?? item.symbol ?? item.tokenSymbol ?? item.currency ?? (item.mint ? "TOKEN" : chain === "solana" ? "SOL" : chain === "bnb" ? "BNB" : chain === "elysium" ? "HYPE" : "ETH")).trim().toUpperCase()
+  const asset = String(metadata?.asset ?? item.asset ?? item.symbol ?? item.tokenSymbol ?? item.currency ?? (item.mint ? "TOKEN" : NATIVE_ASSETS[chain])).trim().toUpperCase()
   const valueIsRaw = item.rawAmount != null || item.valueIsRaw === true || (typeof rawAmount === "string" && rawAmount.startsWith("0x"))
-  const fallbackDecimals = asset === "USDC" ? 6 : chain === "solana" && asset === "SOL" ? 9 : chain !== "solana" && ["ETH", "BNB", "HYPE"].includes(asset) ? 18 : null
+  const fallbackDecimals = asset === "USDC" ? 6 : chain === "solana" && asset === "SOL" ? 9 : chain !== "solana" && ["ETH", "BNB", "HYPE", "OKB"].includes(asset) ? 18 : null
   const amount = numeric(item.rawAmount ?? rawAmount, valueIsRaw ? decimals ?? fallbackDecimals : null)
   if (amount == null || amount <= 0) return null
   const eventIndex = Number(item.eventIndex ?? item.logIndex ?? item.instructionIndex ?? item.index ?? fallbackIndex)

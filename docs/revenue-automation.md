@@ -38,10 +38,19 @@ Create one signed wallet webhook/stream per network. Point each delivery at the 
 - `/api/webhooks/quicknode/revenue?chain=solana`
 - `/api/webhooks/quicknode/revenue?chain=arc` (`arc-mainnet`, chain ID 5042)
 - `/api/webhooks/quicknode/revenue?chain=elysium` (`elysium-mainnet`, chain ID 99901)
+- `/api/webhooks/quicknode/revenue?chain=xlayer` (`xlayer-mainnet`, chain ID 196)
 
 Filter EVM activity to `REVENUE_EVM_WALLET` and Solana activity to `REVENUE_SOLANA_WALLET`. Configure the same HMAC secret in QuickNode and `QUICKNODE_WEBHOOK_SECRET`. Production rejects unsigned or stale deliveries.
 
 The normalizer accepts a single event or an array under `data`, `result`, or `events`. Each transfer should contain transaction hash/signature, from, to, amount (or raw amount plus decimals), asset symbol, block time, and event/log/instruction index. Unknown payload shapes are retained in the webhook delivery audit and are not counted as revenue.
+
+### X Layer mainnet
+
+The launch calendar supports VECT, Flap, and Uniswap V2, V3, and V4 on X Layer. OKB is the default quote. USDC is also available.
+
+For automatic Fee Inbox delivery, configure a signed [QuickNode wallet webhook](https://www.quicknode.com/docs/webhooks/rest-api/getting-started) on [X Layer mainnet](https://web3.okx.com/onchainos/dev-docs/xlayer/developer/build-on-xlayer/network-information) with the `evmWalletFilter` template, `REVENUE_EVM_WALLET`, and the `?chain=xlayer` endpoint above. Deploying the app alone does not create the webhook.
+
+Native OKB transfers use 18 decimals and the existing CoinGecko/DefiLlama pricing path. The built-in USDC allowlist uses [Circle’s native contract](https://developers.circle.com/stablecoins/usdc-contract-addresses) at `0xB6CEceAB302E2E4948951eE7843FC24E92933061` with six decimals. Legacy bridged USDC contracts are excluded by default.
 
 ### Arc mainnet
 

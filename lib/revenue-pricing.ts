@@ -10,6 +10,7 @@ const COIN_IDS: Record<string, string> = {
   SOL: "solana",
   BNB: "binancecoin",
   HYPE: "hyperliquid",
+  OKB: "okb",
 }
 
 const cache = new Map<string, { expiresAt: number; quote: PriceQuote }>()

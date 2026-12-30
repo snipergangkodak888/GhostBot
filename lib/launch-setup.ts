@@ -1,25 +1,14 @@
 import { LAUNCH_CHAINS, type LaunchChainId } from "@/lib/launch-math"
-import { operationalLaunchVenue, operationalVenuesForChain } from "@/lib/launch-venues"
+import { operationalLaunchVenue, operationalVenuesForChain, REVENUE_CHAIN_BY_LAUNCH_CHAIN } from "@/lib/launch-venues"
 import { LAUNCH_METHODS, launchMethodLabel, normalizeLaunchMethod } from "@/lib/launch-method"
 import { projectActivationReadiness } from "@/lib/project-lifecycle"
 import { formatTeamDateTime, TEAM_TIME_ZONE } from "@/lib/team-timezone"
 import { cleanQuoteTokenAddress, cleanQuoteTokenDecimals } from "@/lib/custom-quote-token"
-import { DEFAULT_CHAIN_ASSETS } from "@/lib/revenue-projects"
-import type { RevenueChain } from "@/lib/revenue-types"
+import { cleanRevenueChain, DEFAULT_CHAIN_ASSETS } from "@/lib/revenue-projects"
 
 export type LaunchSetupButton = { text: string; callback_data: string }
 
-export const LAUNCH_QUOTE_TOKENS = ["SOL", "ETH", "BNB", "HYPE", "USDC", "USDT"] as const
-
-const REVENUE_CHAIN_BY_LAUNCH_CHAIN: Record<LaunchChainId, RevenueChain> = {
-  sol: "solana",
-  eth: "ethereum",
-  bsc: "bnb",
-  base: "base",
-  rh: "robinhood",
-  arc: "arc",
-  elysium: "elysium",
-}
+export const LAUNCH_QUOTE_TOKENS = ["SOL", "ETH", "BNB", "HYPE", "OKB", "USDC", "USDT"] as const
 
 function escapeHtml(value: unknown) {
   return String(value || "")
@@ -29,8 +18,8 @@ function escapeHtml(value: unknown) {
 }
 
 export function launchChainIdForProject(value: unknown): LaunchChainId | null {
-  const chain = String(value || "").trim().toLowerCase()
-  return (Object.entries(REVENUE_CHAIN_BY_LAUNCH_CHAIN).find(([, revenueChain]) => revenueChain === chain)?.[0] || null) as LaunchChainId | null
+  const chain = cleanRevenueChain(value)
+  return LAUNCH_CHAINS.find(({ id }) => REVENUE_CHAIN_BY_LAUNCH_CHAIN[id] === chain)?.id || null
 }
 
 export function launchChainConfig(chainId: LaunchChainId) {
@@ -180,6 +169,7 @@ export function launchQuoteTokensForChain(chain: unknown) {
   if (chainId === "bsc") return ["BNB", "USDC", "USDT"] as const
   if (chainId === "arc") return ["USDC"] as const
   if (chainId === "elysium") return ["HYPE", "USDC"] as const
+  if (chainId === "xlayer") return ["OKB", "USDC"] as const
   if (["eth", "base", "rh"].includes(String(chainId || ""))) return ["ETH", "USDC", "USDT"] as const
   return LAUNCH_QUOTE_TOKENS
 }

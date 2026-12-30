@@ -1,6 +1,9 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import { launchLocation, operationalVenuesForChain } from "@/lib/launch-venues"
+import { CHAIN_LABELS, cleanRevenueChain, DEFAULT_CHAIN_ASSETS } from "@/lib/revenue-projects"
+import { REVENUE_CHAINS } from "@/lib/revenue-types"
 import { DEFAULT_LAUNCH_METHOD, LAUNCH_METHODS, launchMethodLabel, normalizeLaunchMethod } from "@/lib/launch-method"
 import {
   Bell,
@@ -390,6 +393,26 @@ export function AdminProjectsPage() {
     load()
   }, [])
 
+  const selectedChain = cleanRevenueChain(form.chain)
+  const chainAssets = selectedChain ? DEFAULT_CHAIN_ASSETS[selectedChain] : []
+  const changeChain = (value: string) => {
+    const chain = cleanRevenueChain(value)
+    if (chain === selectedChain) return
+    if (chain !== "xlayer" && selectedChain !== "xlayer") {
+      setForm({ ...form, chain })
+      return
+    }
+    const assets = chain ? DEFAULT_CHAIN_ASSETS[chain] : []
+    setForm({
+      ...form, chain,
+      launchVenue: "",
+      launchFundingAsset: assets[0] || "",
+      quoteToken: assets[0] || "",
+      acceptedRevenueAssets: "",
+      quoteTokenAddress: "",
+    })
+  }
+
   const startEdit = (project: Project) => {
     setEditing(project._id)
     setShowForm(true)
@@ -582,8 +605,23 @@ export function AdminProjectsPage() {
             <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
               <Field label="Exact launch time"><Input type="datetime-local" value={form.launchAt} onChange={(e) => setForm({ ...form, launchAt: e.target.value })} /></Field>
               <Field label="Schedule timezone"><Input value={form.launchTimeZone} onChange={(e) => setForm({ ...form, launchTimeZone: e.target.value })} placeholder="America/New_York" /></Field>
-              <Field label="Launch venue"><Input value={form.launchVenue} onChange={(e) => setForm({ ...form, launchVenue: e.target.value })} placeholder="pumpfun, aerodrome…" /></Field>
-              <Field label="Funding asset"><Input value={form.launchFundingAsset} onChange={(e) => setForm({ ...form, launchFundingAsset: e.target.value.toUpperCase() })} placeholder="SOL" /></Field>
+              <Field label="Launch / revenue chain">
+                <Select value={form.chain} onChange={(e) => changeChain(e.target.value)}>
+                  <option value="">Not configured</option>
+                  {REVENUE_CHAINS.map((chain) => <option key={chain} value={chain}>{CHAIN_LABELS[chain]}</option>)}
+                </Select>
+              </Field>
+              <Field label="Launch venue">
+                {selectedChain === "xlayer" ? (
+                  <Select value={form.launchVenue} onChange={(e) => setForm({ ...form, launchVenue: e.target.value })}>
+                    <option value="">Choose a venue</option>
+                    {operationalVenuesForChain("xlayer").map((venue) => <option key={venue.id} value={venue.id}>{venue.name}</option>)}
+                  </Select>
+                ) : (
+                  <Input value={form.launchVenue} onChange={(e) => setForm({ ...form, launchVenue: e.target.value })} placeholder="pumpfun, aerodrome…" />
+                )}
+              </Field>
+              <Field label="Funding asset"><Input value={form.launchFundingAsset} onChange={(e) => setForm({ ...form, launchFundingAsset: e.target.value.toUpperCase() })} placeholder={chainAssets[0] || "SOL"} /></Field>
               <Field label="Launch method"><Select value={form.launchMethod} onChange={(e) => setForm({ ...form, launchMethod: e.target.value })}>{LAUNCH_METHODS.map((method) => <option key={method.id} value={method.id}>{method.label}</option>)}</Select></Field>
             </div>
           </div>
@@ -596,12 +634,11 @@ export function AdminProjectsPage() {
               <p className="mt-1 text-xs text-white/45">The bot only matches receipts to this existing project. It never creates projects from forwarded messages.</p>
             </div>
             <div className="grid gap-3 md:grid-cols-2">
-              <Field label="Revenue chain"><Select value={form.chain} onChange={(e) => setForm({ ...form, chain: e.target.value })}><option value="">Not configured</option><option value="ethereum">Ethereum Mainnet</option><option value="base">Base</option><option value="bnb">BNB Smart Chain</option><option value="robinhood">Robinhood Chain</option><option value="solana">Solana</option><option value="arc">Arc</option><option value="elysium">Elysium</option></Select></Field>
-              <Field label="Project quote token"><Input value={form.quoteToken} onChange={(e) => setForm({ ...form, quoteToken: e.target.value.toUpperCase() })} placeholder={form.chain === "solana" ? "SOL" : form.chain === "arc" ? "USDC" : form.chain === "elysium" ? "HYPE" : "ETH"} /></Field>
+              <Field label="Project quote token"><Input value={form.quoteToken} onChange={(e) => setForm({ ...form, quoteToken: e.target.value.toUpperCase() })} placeholder={chainAssets[0] || "ETH"} /></Field>
               <Field label="Custom quote token CA"><Input value={form.quoteTokenAddress} onChange={(e) => setForm({ ...form, quoteTokenAddress: e.target.value.trim() })} placeholder={form.chain === "solana" ? "Mint address (optional)" : "0x… (optional)"} /></Field>
             </div>
             <div className="mt-3">
-              <Field label="Accepted revenue assets"><Input value={form.acceptedRevenueAssets} onChange={(e) => setForm({ ...form, acceptedRevenueAssets: e.target.value.toUpperCase() })} placeholder={form.chain === "arc" ? "USDC" : form.chain === "elysium" ? "HYPE, USDC" : form.chain === "solana" ? "SOL, USDC" : form.chain === "bnb" ? "BNB, USDC" : "ETH, USDC"} /></Field>
+              <Field label="Accepted revenue assets"><Input value={form.acceptedRevenueAssets} onChange={(e) => setForm({ ...form, acceptedRevenueAssets: e.target.value.toUpperCase() })} placeholder={chainAssets.join(", ") || "ETH, USDC"} /></Field>
               <p className="mt-1 text-xs text-white/45">Comma-separated assets this project can cash out on its chain. This does not change its trading pair. Leave blank to use the quote token.</p>
             </div>
             <div className="mt-3 grid gap-3 md:grid-cols-3">
@@ -925,7 +962,7 @@ export function AdminCalendarPage() {
         date: project.launchAt || project.launchDate || `${project.tentativeLaunchDate}T12:00:00`,
         type: project.tentativeLaunchDate && !project.launchAt ? "Tentative launch" : "Launch",
         title: project.name,
-        detail: [project.tentativeLaunchDate && !project.launchAt ? "Time TBD" : "", normalizeLaunchMethod(project.launchMethod) ? launchMethodLabel(project.launchMethod) : ""].filter(Boolean).join(" · ") || project.service || project.referrer || "Project",
+        detail: [project.chain || project.launchVenue ? launchLocation(project) : "", project.tentativeLaunchDate && !project.launchAt ? "Time TBD" : "", normalizeLaunchMethod(project.launchMethod) ? launchMethodLabel(project.launchMethod) : ""].filter(Boolean).join(" · ") || project.service || project.referrer || "Project",
       })),
       ...reminders.filter((reminder) => reminder.dueAt).map((reminder) => ({
         id: `reminder-${reminder._id}`,

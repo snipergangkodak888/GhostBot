@@ -10,6 +10,7 @@ export const CHAIN_LABELS: Record<RevenueChain, string> = {
   solana: "Solana",
   arc: "Arc",
   elysium: "Elysium",
+  xlayer: "X Layer",
 }
 
 export const DEFAULT_CHAIN_ASSETS: Record<RevenueChain, string[]> = {
@@ -20,10 +21,12 @@ export const DEFAULT_CHAIN_ASSETS: Record<RevenueChain, string[]> = {
   solana: ["SOL", "USDC"],
   arc: ["USDC"],
   elysium: ["HYPE", "USDC"],
+  xlayer: ["OKB", "USDC"],
 }
 
 export function cleanRevenueChain(value: unknown): RevenueChain | "" {
   const chain = String(value || "").trim().toLowerCase()
+  if (chain === "x layer" || chain === "x-layer") return "xlayer"
   return REVENUE_CHAINS.includes(chain as RevenueChain) ? chain as RevenueChain : ""
 }
 

@@ -668,6 +668,46 @@ const venues = load('lib/launch-venues.ts')
 assert.equal(venues.operationalLaunchVenue('stonks').calculatorSupported, false)
 assert.equal(load('lib/project-lifecycle.ts').inferLaunchConfiguration('Mcdonalds on Stonks').launchVenue, 'stonks')
 
+// Exercise every X Layer venue through the actual Telegram wizard and saved calendar.
+const xlayerVenues = ['VECT', 'Flap', 'Uniswap V2', 'Uniswap V3', 'Uniswap V4']
+const xlayerDraft = await webhook.createGuidedLaunchDraft(db, { telegramId: memberId, chatId, name: 'X Layer Wizard', launchAt: payload.launchAt, timeZone: 'America/New_York' })
+await callback(memberId, `launchsetup:chain:${xlayerDraft._id}`)
+await callback(memberId, buttonWithText('X Layer'))
+assert.deepEqual(lastButtons().slice(0, -1).map(b => b.text), xlayerVenues)
+await callback(memberId, buttonWithText('VECT'))
+assert.deepEqual(lastButtons().slice(0, 2).map(b => b.text), ['OKB', 'USDC'])
+await callback(memberId, buttonWithText('OKB'))
+await callback(memberId, `launchsetup:noref:${xlayerDraft._id}`)
+assert.match(await callback(memberId, `launchsetup:create:${xlayerDraft._id}`), /Launch scheduled successfully/)
+const xlayerProject = () => db.collection('opsProjects').findOne({ name: 'X Layer Wizard' })
+const createdXlayer = await xlayerProject()
+assert.equal(createdXlayer.chain, 'xlayer')
+assert.equal(createdXlayer.launchVenue, 'vect')
+assert.equal(createdXlayer.quoteToken, 'OKB')
+for (const label of xlayerVenues.slice(1)) {
+  const current = await xlayerProject()
+  await callback(memberId, `calendar:launch:${current._id}:${current.scheduleVersion}`)
+  await callback(memberId, buttonWithText('Change launch venue / DEX'))
+  const card = await callback(memberId, buttonWithText(label))
+  assert.ok(card.includes('X Layer/' + label.replace('Uniswap', 'Uni')), card)
+  assert.equal((await xlayerProject()).launchFundingAsset, 'OKB')
+}
+await db.collection('opsProjects').updateOne({ _id: createdXlayer._id }, { $set: {
+  chain: 'bnb', quoteToken: 'CUSTOM', quoteTokenAddress: 'old-contract', quoteTokenDecimals: 6, acceptedRevenueAssets: ['BNB'],
+} })
+await draft('move-xlayer', {
+  telegramId: memberId, actionType: 'update_project', allowedActionTypes: ['update_project'],
+  payload: { projectName: createdXlayer.name, ...load('lib/project-lifecycle.ts').inferLaunchConfiguration('Move launch to X Layer Flap') },
+})
+assert.match(await ops.executeOpsAiAction('move-xlayer', memberId, { currentChatId: chatId, dataScope: 'launch' }), /Project updated/)
+const movedXlayer = await xlayerProject()
+assert.equal(movedXlayer.chain, 'xlayer')
+assert.equal(movedXlayer.launchVenue, 'flap-xlayer')
+assert.equal(movedXlayer.quoteTokenAddress, '')
+assert.equal(movedXlayer.quoteTokenDecimals, null)
+assert.deepEqual(movedXlayer.acceptedRevenueAssets, ['OKB', 'USDC'])
+await db.collection('opsProjects').updateOne({ _id: createdXlayer._id }, { $set: { status: 'inactive' } })
+
 await timingReply('/calendar 2030-09-09')
 await callback(memberId, buttonWithText('Open launches'))
 const launchButton = lastButtons().find(button => button.callback_data.startsWith(`calendar:launch:${timingProjectId}:`))

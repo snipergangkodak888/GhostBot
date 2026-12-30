@@ -37,7 +37,7 @@ import { isReminderRequest, parseReminderRequest, reminderRequestError } from "@
 import { reminderTargetForTelegramId, reminderTargetsLabel, resolveReminderTargetUsernames } from "@/lib/reminder-targets"
 import { reminderText, reminderWriteText } from "@/lib/reminder-text"
 import { cleanLaunchProjectName, cleanLaunchProjectNameFromRequest, inferLaunchConfiguration, normalizeProjectStatus, projectActivationReadiness, projectLaunchAt, scheduledLifecycleFields, tentativeLifecycleFields } from "@/lib/project-lifecycle"
-import { formatLaunchSetupReview, launchSetupButtons, launchSetupReady } from "@/lib/launch-setup"
+import { formatLaunchSetupReview, launchChainIdForProject, launchProjectChainChanges, launchSetupButtons, launchSetupReady } from "@/lib/launch-setup"
 import { DEFAULT_LAUNCH_METHOD, inferLaunchMethod, normalizeLaunchMethod } from "@/lib/launch-method"
 import { cleanProjectFeeFields } from "@/lib/revenue-projects"
 import { resolveCustomQuoteToken } from "@/lib/custom-quote-token"
@@ -701,7 +701,7 @@ function launchProjectName(text: string, projects: any[]) {
     /\b(?:schedule|set|move|reschedule)\s+(.{1,80}?)\s+(?:for\s+)?(?:a\s+)?launch\b/i,
     /^(?:please\s+)?(?:add|put|schedule|set)\s+(?:the\s+)?(?:project\s+)?(.{1,80}?)\s+(?:project\s+)?launch\b/i,
     /^(.{1,80}?)\s+(?:launch|launches|launching)\b/i,
-    /^(?:please\s+)?(?:(?:add|put|schedule|set)\s+)?(.{1,80}?)\s+(?:on\s+)?(?:pump\.?fun|pump\s+fun|flap|four\.?meme|four\s+meme|aerodrome|pons(?:\s+v2)?|uniswap|uni\s*v3|argus|meteora|raydium|robinhood(?:\s+chain)?|arc(?:\s+chain)?|solana|ethereum|base|bnb|bsc|binance\s+smart\s+chain)\b/i,
+    /^(?:please\s+)?(?:(?:add|put|schedule|set)\s+)?(.{1,80}?)\s+(?:on\s+)?(?:pump\.?fun|pump\s+fun|flap|four\.?meme|four\s+meme|aerodrome|pons(?:\s+v2)?|uniswap|uni\s*v[234]|argus|vect|meteora|raydium|robinhood(?:\s+chain)?|arc(?:\s+chain)?|x[\s-]*layer|solana|ethereum|base|bnb|bsc|binance\s+smart\s+chain)\b/i,
     /\blaunch(?:\s+(?:for|of))?\s+(.{1,80}?)(?=\s+(?:today|tomorrow|tonight|next|on|at)\b|$)/i,
   ]
   for (const pattern of patterns) {
@@ -1534,9 +1534,12 @@ export async function executeOpsAiAction(actionId: string, telegramId?: number |
       update.currentProfitLoss = Number(payload.currentProfitLoss || 0)
       update.profitThisWeek = update.currentProfitLoss
     }
+    const nextChain = launchChainIdForProject(payload.chain || payload.revenueChain)
+    const chainChanges = nextChain ? launchProjectChainChanges(project, nextChain) : null
+    if (chainChanges) Object.assign(update, chainChanges)
     for (const key of ["launchTimeZone", "launchVenue", "launchVenueLabel", "launchFundingAsset"]) if (payload[key] !== undefined) update[key] = String(payload[key] || "").trim()
     if (payload.launchMethod !== undefined) update.launchMethod = normalizeLaunchMethod(payload.launchMethod) || ""
-    if (["chain", "quoteToken", "quoteAssets", "acceptedRevenueAssets", "quoteTokenAddress", "quoteTokenDecimals", "dailyTradingFeeEnabled", "dailyTradingFeeUsd", "launchFeeUsd"].some((key) => payload[key] !== undefined)) Object.assign(update, cleanProjectFeeFields({ ...project, ...payload }))
+    if (["chain", "revenueChain", "quoteToken", "quoteAssets", "acceptedRevenueAssets", "quoteTokenAddress", "quoteTokenDecimals", "dailyTradingFeeEnabled", "dailyTradingFeeUsd", "launchFeeUsd"].some((key) => payload[key] !== undefined)) Object.assign(update, cleanProjectFeeFields({ ...project, ...chainChanges, ...payload }))
     if (payload.feeConfigurationConfirmed !== undefined) update.feeConfigurationConfirmed = payload.feeConfigurationConfirmed === true
     if (payload.referrerStatus !== undefined || payload.referrer !== undefined) update.referrerStatus = String(payload.referrerStatus || (payload.referrer ? "assigned" : "none"))
     if (payload.status === "inactive") update.status = "inactive"
