@@ -30,6 +30,24 @@ for (const [id, buys] of Object.entries(expectedBuys)) {
   assert.doesNotMatch(svg, /WALLETS|No charge|1\.3 ETH|Sumo|tickets|charges|Confirm launch terms|for setup/)
   assert.match(svg, /NOTES: X Layer is new, so we use fresh wallets at no charge\. Gas funding for 32 buyer wallets is 0\.01 OKB each \(0\.32 OKB total\)\./)
   assert.match(svg, /Flat 22 OKB/)
+  assert.match(svg, /1 OKB = \$87\.29/)
+  assert.match(svg, /0% token tax/)
+  assert.doesNotMatch(svg, /Terms:|Saved X Layer profile|CLIENT SCENARIO REPORT|T\d{2}:\d{2}:|TOKEN total supply/)
+  assert(svg.includes(req.liquidityAmounts
+    ? (id === 'xlayer-uniswap-v4' ? '1% swap fee' : '0.30% swap fee')
+    : '1% curve fee  ·  0.30% pool fee after graduation'))
+  assert.equal(svg.includes('INITIAL LP (OKB)'), !!req.liquidityAmounts)
+  if (req.liquidityAmounts) {
+    assert(svg.includes('LAUNCH INCL. LP (OKB)'))
+    const excluded = structuredClone(req)
+    excluded.operations.includeInitialLiquidity = false
+    assert(renderLaunchReportSvg(calculateLaunchReport(excluded)).includes('LAUNCH EXCL. LP (OKB)'))
+  }
+  assert(svg.includes('MM RESERVE (OKB)'))
+  assert(svg.includes('TOTAL (OKB)'))
+  const dated = structuredClone(req)
+  dated.quote.priceAsOf = '2026-12-30T00:05:00Z'
+  assert.match(renderLaunchReportSvg(calculateLaunchReport(dated)), /Dec 30, 2026/)
   const csv = launchReportCsv(report).trim().split('\r\n')
   assert.doesNotMatch(csv[0], /aged_wallets/)
   assert(csv.slice(1).every(line => line.includes('fresh wallets') && !line.includes('Sumo')))
