@@ -44,7 +44,8 @@ for (const action of homeActions) {
     assert.equal(generate.action, 'generate')
     assert.deepEqual(generate.selection, choice.selection)
     if (action.group === 'xlayer') {
-      assert.match(review.text, /Fresh wallets at no charge/)
+      assert.match(review.text, /flat 22 OKB MM reserve/)
+      assert.doesNotMatch(review.text, /fresh wallets|ETH|Sumo/i)
       assert.ok(!buttons(review).some(b => b.callback_data.startsWith('lm:wallets:')))
       assert.equal(callback({ callback_data: 'lm:generate:' + choice.selection.modelId + ':compare::50' }), null)
       for (const option of buttons(review)) assert.ok(callback(option))

@@ -18,7 +18,9 @@ export interface LaunchReportRequest {
   /** Native costs and the dated FX rates used to express them in the quote currency. */
   fundingConversion?: { nativeOperations: LaunchOperations; nativeUsdPrice: string; quoteUsdPrice: string; asOf: string; source: string }
   /** Ghost MM reserve policy and frozen reference FX; absent on legacy snapshots. */
-  injectionLiquidity?: { policyVersion: 'ghost-injection-v1'; referenceSymbol: 'SOL' | 'ETH'; referenceUsdPrice: string; quoteUsdPrice: string; asOf: string; source: string }
+  injectionLiquidity?:
+    | { policyVersion: 'ghost-xlayer-flat-v1'; referenceSymbol: 'OKB'; amount: string }
+    | { policyVersion: 'ghost-injection-v1'; referenceSymbol: 'SOL' | 'ETH'; referenceUsdPrice: string; quoteUsdPrice: string; asOf: string; source: string }
   termsSource?: { label: string; url?: string; asOf?: string; kind: 'snapshot' | 'user' | 'code-default' }
 }
 

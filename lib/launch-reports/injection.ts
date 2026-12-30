@@ -1,4 +1,5 @@
 import type { LaunchReportRequest } from './types'
+import { isXLayer, XLAYER_MM } from './xlayer'
 import { ceilDiv, parseAmount } from './utils'
 
 export const GHOST_INJECTION_VERSION = 'ghost-injection-v1' as const
@@ -9,6 +10,13 @@ export const injectionReference = (modelId: string): 'SOL' | 'ETH' => SOLANA_MOD
 export function validateInjectionPolicy(request: LaunchReportRequest) {
   const policy = request.injectionLiquidity
   if (!policy) return
+  if (policy.policyVersion === XLAYER_MM.policyVersion) {
+    if (!isXLayer(request.modelId) || request.quote.symbol !== 'OKB' || policy.referenceSymbol !== 'OKB' || policy.amount !== XLAYER_MM.amount) {
+      throw new Error('Invalid X Layer MM reserve. Generate a new report.')
+    }
+    return
+  }
+  // Saved X Layer reports with the original ETH policy retain their original totals.
   if (policy.policyVersion !== GHOST_INJECTION_VERSION || policy.referenceSymbol !== injectionReference(request.modelId)) throw new Error('Unsupported injection liquidity policy. Generate a new report.')
   if (policy.quoteUsdPrice !== request.quote.usdPrice) throw new Error('Injection liquidity conversion does not match the report price. Generate again.')
   if (parseAmount(policy.referenceUsdPrice, 30, 'Injection reference price') <= 0n || parseAmount(policy.quoteUsdPrice, 30, 'Injection quote price') <= 0n) throw new Error('Injection liquidity requires positive conversion prices.')
@@ -22,6 +30,7 @@ export function injectionLiquidityRaw(request: LaunchReportRequest, mcUsd: numbe
   const policy = request.injectionLiquidity
   if (!policy) return 0n // Preserve explicit legacy snapshots without adding new costs.
   validateInjectionPolicy(request)
+  if (policy.referenceSymbol === 'OKB') return parseAmount(policy.amount, request.quote.decimals)
   if (mcUsd === null || mcUsd < 0 || !Number.isFinite(mcUsd * 1e6)) throw new Error('Injection liquidity requires a valid USD market cap.')
   // MC is a model estimate; round its USD value upward to one millionth of a dollar.
   // All reserve amounts, interpolation and native conversion use integer arithmetic.
@@ -44,6 +53,7 @@ export function injectionLiquidityRaw(request: LaunchReportRequest, mcUsd: numbe
 
 export function injectionPolicyNote(request: LaunchReportRequest): string {
   if (!request.injectionLiquidity) return 'Injection / MM liquidity is excluded from this legacy snapshot; generate a fresh report to include Ghost’s current buffer policy.'
+  if (request.injectionLiquidity.referenceSymbol === 'OKB') return `Flat MM reserve of ${request.injectionLiquidity.amount} OKB at every market cap.`
   return request.injectionLiquidity.referenceSymbol === 'SOL'
     ? 'Injection / MM reserve: 30 SOL through $500k MC, then proportional to MC. Converted into the report currency; additional trading capital, separate from initial pool liquidity.'
     : 'Injection / MM reserve: 1.3 ETH through $300k MC; 2 ETH at $500k; $10,000 at $1m (minimum 2 ETH). Linear between anchors; proportional above $1m. Converted into the report currency.'

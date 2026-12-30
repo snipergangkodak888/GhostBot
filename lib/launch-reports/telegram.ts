@@ -1,4 +1,4 @@
-import { isXLayer, XLAYER_PRESETS } from './xlayer'
+import { isXLayer, XLAYER_MM, XLAYER_PRESETS } from './xlayer'
 import { isMeteora, validateBundleWalletCount } from './meteora'
 import { supportsStockPairs, validateStockId, resolveStockPair } from './stock-pairs'
 import { fundStockReport } from './stock-funding'
@@ -129,7 +129,7 @@ export function launchMathReviewView(selection: LaunchMathSelection): LaunchMath
     '',
     `Compare token ownership: ${request.targetsPct.map(target => `${target}%`).join(', ')}.`,
     ...(isXLayer(checked.modelId)
-      ? ['X Layer · Fresh wallets at no charge.', XLAYER_PRESETS[checked.modelId].description, 'Separate Sumo charges are excluded.']
+      ? ['X Layer', XLAYER_PRESETS[checked.modelId].description]
       : [`Every total includes ${walletLine(request)}.`]),
   ]
   if (!checked.stockQuoteId && request.quote.symbol !== request.operations.currencySymbol) lines.push(`Native operating and wallet costs convert into ${request.quote.symbol} automatically.`)
@@ -137,7 +137,9 @@ export function launchMathReviewView(selection: LaunchMathSelection): LaunchMath
     lines.push(`Initial liquidity: ${request.liquidityAmounts.join(' / ')} ${request.quote.symbol} (included in funding).`)
     if (request.operations.retainedPct) lines.push(`${request.operations.retainedPct}% of tokens are kept by the team; the report includes them in ownership.`)
   }
-  lines.push(injectionReference(checked.modelId) === 'SOL'
+  lines.push(isXLayer(checked.modelId)
+    ? `Each total includes a flat ${XLAYER_MM.amount} OKB MM reserve.`
+    : injectionReference(checked.modelId) === 'SOL'
     ? 'Injection / MM liquidity: 30 SOL through $500k MC, scaling above; added to each total.'
     : 'Injection / MM liquidity: 1.3 ETH through $300k MC, 2 ETH at $500k, about $10,000 at $1m; scales between and above. Converted to the report currency and added to each total.')
   if (launchTaxLabel(request)) lines.push(`${launchTaxLabel(request)}${checked.taxPercent == null || checked.taxPercent === 0 ? ' (default)' : ''}.`)
@@ -145,7 +147,7 @@ export function launchMathReviewView(selection: LaunchMathSelection): LaunchMath
   if (['fourmeme', 'lunch-v4-tax'].includes(checked.modelId)) lines.push('Standard example: 0% creator buy tax.')
   if (checked.modelId === 'sushi-launchpad') lines.push('Uses the V1 launch model.')
   if (hasNoOperatingAllowances(request)) lines.push(operatingExclusionNote)
-  lines.push('', isXLayer(request.modelId) ? 'Saved venue settings with live OKB and ETH prices.' : isDex ? 'Current USD prices load when you generate.' : 'Current launch settings and USD prices load when you generate.')
+  lines.push('', isXLayer(request.modelId) ? 'Saved venue settings with live OKB pricing.' : isDex ? 'Current USD prices load when you generate.' : 'Current launch settings and USD prices load when you generate.')
   lines.push('The image shows estimated funding, fees and reserves. It does not launch a token or move funds.')
   const keyboard: LaunchMathButton[][] = [[{ text: '📊 Generate image', callback_data: selectionData('generate', checked) }]]
   if (supportsStockPairs(checked.modelId)) keyboard.push([{ text: 'Change pair', callback_data: selectionData('pair', checked) }])
@@ -194,7 +196,7 @@ export function launchMathResultCaption(report: LaunchReport): string {
   const missing = report.rows.length - available
   return [
     `Ghost · ${venueName(report.modelId)}${report.request.stockQuoteId ? ` · ${report.request.quote.symbol} pair` : ''}${launchTaxLabel(report.request) ? ` · ${launchTaxLabel(report.request)}` : ''}`,
-    isXLayer(report.modelId) ? `X Layer · ${available} scenarios · Fresh wallets at no charge.` : `${available} scenarios · ${report.request.operations.agedWalletCount} aged wallets${report.request.injectionLiquidity ? ' + MM liquidity' : ''} included.`,
+    isXLayer(report.modelId) ? `X Layer · ${available} scenarios${report.request.injectionLiquidity?.referenceSymbol === 'OKB' ? ' · ' + report.request.injectionLiquidity.amount + ' OKB MM reserve' : ''}.` : `${available} scenarios · ${report.request.operations.agedWalletCount} aged wallets${report.request.injectionLiquidity ? ' + MM liquidity' : ''} included.`,
     !report.request.injectionLiquidity ? 'MM excluded from this saved report; refresh to include.' : '',
     launchReportCautions(report).filter(note => /excluded|excludes|refresh/i.test(note)).join(' '),
     missing ? `${missing} unavailable scenario${missing === 1 ? '' : 's'} marked in the image.` : '',

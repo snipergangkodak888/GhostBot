@@ -373,7 +373,8 @@ for (const venue of catalogue) {
     assert(messages.at(-1).text.length < 4096, `${venue.id} text fits Telegram`)
     assert.equal(reportJobs.length, 0, 'All calculator venues return text without queueing images')
     if (venue.chainId === 'xlayer') {
-      assert.match(messages.at(-1).text, /0 OKB for fresh wallets/)
+      assert.doesNotMatch(messages.at(-1).text, /0 OKB for fresh wallets|aged wallets|Sumo/i)
+      assert.match(messages.at(-1).text, /22 OKB designated for initial MM trading liquidity/)
       assert.ok(!lastButtons().some(button => button.callback_data === 'launch:adjust:wallets'))
       continue
     }

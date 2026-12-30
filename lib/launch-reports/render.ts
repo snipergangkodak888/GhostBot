@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { Resvg } from '@resvg/resvg-js'
 import type { LaunchReport } from './types'
 import { isXLayer } from './xlayer'
-import { launchReportFootnotes } from './client-summary'
+import { launchReportCautions, launchReportFootnotes } from './client-summary'
 
 const xml = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]!))
 const short = (v: unknown, n = 100) => { const s = String(v ?? ''); return s.length > n ? `${s.slice(0, n - 1)}…` : s }
@@ -43,11 +43,14 @@ export function renderLaunchReportSvg(report: LaunchReport): string {
   line(112); t(short(report.title, 68), 44, 160, 32, '#f1f5ff', 700)
   t(short(`${report.client ? `${report.client} · ` : ''}${fresh ? '' : report.modelId + ' · '}${report.request.chain || q.symbol} · ${supply} ${report.request.base.symbol} total supply`, 150), 44, 193, 15, '#9dafc7')
   t(short(`Terms: ${report.request.termsSource?.label || 'User-supplied inputs'}${report.request.termsSource?.asOf ? ` · ${report.request.termsSource.asOf}` : ''}`, 158), 44, 223, 12, '#9dafc7')
-  t(report.request.stockQuoteId ? `Pair: ${q.symbol} · Funding: ${fundingAsset.symbol}` : q.usdPrice ? `FX: 1 ${q.symbol} = $${fx} · ${q.priceSource || 'User supplied'} · ${q.priceAsOf || 'No date supplied'}` : `Native ${q.symbol} estimates · USD conversion not supplied`, 44, 246, 12, '#9dafc7')
+  t(report.request.stockQuoteId ? `Pair: ${q.symbol} · Funding: ${fundingAsset.symbol}` : q.usdPrice ? `FX: 1 ${q.symbol} = $${fx}${fresh ? '' : ' · ' + (q.priceSource || 'User supplied')} · ${q.priceAsOf || 'No date supplied'}` : `Native ${q.symbol} estimates · USD conversion not supplied`, 44, 246, 12, '#9dafc7')
   const hasLp = report.rows.some(row => row.liquidity !== '0')
-  const cols = hasLp ? [44, 205, 405, 655, 890, 1115, 1450] : [44, 310, 580, 845, 1115, 1450]
-  const mc = hasLp ? 2 : 1, funding = mc + 1, wallets = mc + 2, injection = mc + 3, total = mc + 4
-  const headers = ['CONTROL', ...(hasLp ? [`INITIAL LP (${q.symbol})`] : []), q.usdPrice ? 'MC (USD)' : `MC (${q.symbol})`, `LAUNCH (${fundingAsset.symbol})`, fresh ? 'FRESH WALLETS' : `WALLETS (${fundingAsset.symbol})`, `INJECTION / MM (${fundingAsset.symbol})`, `TOTAL (${fundingAsset.symbol})`]
+  const cols = fresh
+    ? (hasLp ? [44, 260, 515, 795, 1100, 1450] : [44, 375, 720, 1080, 1450])
+    : (hasLp ? [44, 205, 405, 655, 890, 1115, 1450] : [44, 310, 580, 845, 1115, 1450])
+  const mc = hasLp ? 2 : 1, funding = mc + 1, wallets = mc + 2
+  const injection = cols.length - 2, total = cols.length - 1
+  const headers = ['CONTROL', ...(hasLp ? [`INITIAL LP (${q.symbol})`] : []), q.usdPrice ? 'MC (USD)' : `MC (${q.symbol})`, `LAUNCH (${fundingAsset.symbol})`, ...(fresh ? [] : [`WALLETS (${fundingAsset.symbol})`]), `INJECTION / MM (${fundingAsset.symbol})`, `TOTAL (${fundingAsset.symbol})`]
   headers.forEach((s, i) => t(s, cols[i], 286, 11, i === total ? '#84b9ff' : '#9dafc7', 600, i === 0 ? 'start' : 'middle')); line(303)
   report.rows.forEach((row, i) => {
     const y = 312 + i * 61
@@ -60,7 +63,7 @@ export function renderLaunchReportSvg(report: LaunchReport): string {
     // Displayed components must sum to the displayed total after rounding.
     const walletCents = cents(row.raw.agedWallets, fundingAsset.decimals), injectionCents = cents(row.raw.injectionLiquidity || '0', fundingAsset.decimals), totalCents = cents(row.raw.total, fundingAsset.decimals)
     t(fixed(totalCents - walletCents - injectionCents), cols[funding], y + 31, 20, '#f1f5ff', 400, 'middle')
-    t(fresh ? 'No charge' : fixed(walletCents), cols[wallets], y + 31, 20, '#9dafc7', 400, 'middle')
+    if (!fresh) t(fixed(walletCents), cols[wallets], y + 31, 20, '#9dafc7', 400, 'middle')
     t(fixed(injectionCents), cols[injection], y + 31, 20, '#b8d4fb', 400, 'middle')
     parts.push(`<rect x="1340" y="${y - 2}" width="216" height="58" rx="4" fill="#152b49"/>`)
     t(fixed(totalCents), cols[total], y + (showUsdTotal ? 24 : 32), 24, '#84b9ff', 700, 'middle')
@@ -82,7 +85,9 @@ export function renderLaunchReportPng(report: LaunchReport): Buffer {
 export function launchReportCsv(report: LaunchReport): string {
   if (report.request.stockQuoteId && !report.fundingCurrency) throw new Error('Generate live stock funding before exporting this report.')
   const cell = (v: unknown) => { const s = String(v ?? ''); return `"${(/^[=+\-@\t\r]/.test(s) ? "'" + s : s).replace(/"/g, '""')}"` }
-  const headers = ['model', 'quote', 'target_percent', 'actual_percent', 'initial_liquidity', 'phase', 'purchases', 'operations', 'model_reserves', 'provider_fee', 'recipient_buffers', 'source_gas', 'funding', 'aged_wallets', 'injection_mm_liquidity', 'total', 'mc_quote', 'mc_usd', 'status', 'notes']
-  const rows = report.rows.map(r => [report.modelId, (report.fundingCurrency?.symbol || report.request.quote.symbol), r.targetPct, r.actualPct, r.amounts?.initialLiquidity, r.phase, r.amounts?.buys, r.amounts?.operations, r.amounts?.modelReserves, r.amounts?.providerFee, r.amounts?.recipientBuffers, r.amounts?.sourceGas, r.amounts?.funding, r.amounts?.agedWallets, r.amounts?.injectionLiquidity ?? (r.status === 'ok' ? '0' : ''), r.amounts?.total, r.fdvQuote, r.fdvUsd, r.status, r.error || r.warnings.join('; ')])
+  const showWallets = !isXLayer(report.modelId)
+  const walletNotes = showWallets ? undefined : launchReportCautions(report).join(' ')
+  const headers = ['model', 'quote', 'target_percent', 'actual_percent', 'initial_liquidity', 'phase', 'purchases', 'operations', 'model_reserves', 'provider_fee', 'recipient_buffers', 'source_gas', 'funding', ...(showWallets ? ['aged_wallets'] : []), 'injection_mm_liquidity', 'total', 'mc_quote', 'mc_usd', 'status', 'notes']
+  const rows = report.rows.map(r => [report.modelId, (report.fundingCurrency?.symbol || report.request.quote.symbol), r.targetPct, r.actualPct, r.amounts?.initialLiquidity, r.phase, r.amounts?.buys, r.amounts?.operations, r.amounts?.modelReserves, r.amounts?.providerFee, r.amounts?.recipientBuffers, r.amounts?.sourceGas, r.amounts?.funding, ...(showWallets ? [r.amounts?.agedWallets] : []), r.amounts?.injectionLiquidity ?? (r.status === 'ok' ? '0' : ''), r.amounts?.total, r.fdvQuote, r.fdvUsd, r.status, r.error || walletNotes || r.warnings.join('; ')])
   return [headers, ...rows].map(row => row.map(cell).join(',')).join('\r\n') + '\r\n'
 }

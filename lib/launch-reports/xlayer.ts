@@ -1,6 +1,7 @@
 import type { LaunchReportRequest, ModelPreset } from './types'
 import { createGhostOperations } from './pricing'
 
+export const XLAYER_MM = { policyVersion: 'ghost-xlayer-flat-v1', referenceSymbol: 'OKB', amount: '22' } as const
 export const XLAYER_MODELS = ['xlayer-vect', 'xlayer-flap', 'xlayer-uniswap-v2', 'xlayer-uniswap-v3', 'xlayer-uniswap-v4'] as const
 export type XLayerModel = typeof XLAYER_MODELS[number]
 export function isXLayer(id: string): id is XLayerModel {

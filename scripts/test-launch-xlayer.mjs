@@ -6,6 +6,7 @@ import { loadSource } from './launch-report-runtime.mjs'
 const src = name => loadSource('./lib/launch-reports/' + name + '.ts')
 const { createDefaultRequest } = src('catalog')
 const { calculateLaunchReport } = src('engine')
+const { launchReportCsv, renderLaunchReportSvg } = src('render')
 const { xlayerPrice } = src('refresh-xlayer')
 const { calculateLaunchQuote } = loadSource('./lib/launch-calculator.ts')
 const saved = JSON.parse(readFileSync(new URL('./fixtures/launch-reports/xlayer-terms.json', import.meta.url)))
@@ -21,6 +22,33 @@ for (const [id, buys] of Object.entries(expectedBuys)) {
   const report = calculateLaunchReport(req)
   assert(report.rows.every(r => r.status === 'ok' && r.raw.agedWallets === '0'))
   assert(!JSON.stringify(report).includes('test-terms-only'))
+  for (const r of report.rows) {
+    assert.equal(r.amounts.injectionLiquidity, '22')
+    assert.equal(BigInt(r.raw.total), BigInt(r.raw.funding) + 22n * 10n ** 18n)
+  }
+  const svg = renderLaunchReportSvg(report)
+  assert.doesNotMatch(svg, /WALLETS|No charge|1\.3 ETH|Sumo|tickets|charges|Confirm launch terms|for setup/)
+  assert.match(svg, /NOTES: X Layer is new, so we use fresh wallets at no charge\. Gas funding for 32 buyer wallets is 0\.01 OKB each \(0\.32 OKB total\)\./)
+  assert.match(svg, /Flat 22 OKB/)
+  const csv = launchReportCsv(report).trim().split('\r\n')
+  assert.doesNotMatch(csv[0], /aged_wallets/)
+  assert(csv.slice(1).every(line => line.includes('fresh wallets') && !line.includes('Sumo')))
+  const mmIndex = csv[0].split('","').indexOf('injection_mm_liquidity')
+  assert(csv.slice(1).every(line => line.split('","')[mmIndex] === '22'))
+  const higher = structuredClone(req)
+  higher.quote.usdPrice = '50000'
+  assert(calculateLaunchReport(higher).rows.every(r => r.amounts.injectionLiquidity === '22'))
+  const invalid = structuredClone(req)
+  invalid.injectionLiquidity.amount = '21'
+  assert.throws(() => calculateLaunchReport(invalid), /MM reserve/)
+  const old = structuredClone(req)
+  old.injectionLiquidity = { policyVersion: 'ghost-injection-v1', referenceSymbol: 'ETH', referenceUsdPrice: '2000',
+    quoteUsdPrice: old.quote.usdPrice, asOf: old.quote.priceAsOf, source: 'Saved ETH price' }
+  const legacy = calculateLaunchReport(old)
+  assert.match(renderLaunchReportSvg(legacy), /1\.3 ETH/)
+  assert.notEqual(legacy.rows[0].amounts.injectionLiquidity, '22')
+  assert.equal(legacy.rows[0].raw.funding, report.rows[0].raw.funding)
+  assert.equal(legacy.rows[0].fdvQuote, report.rows[0].fdvQuote)
   const row = pct => report.rows.find(r => r.targetPct === pct)
   assert.equal(row(90).raw.buys, buys)
   assert.throws(() => calculateLaunchReport({ ...req, operations: { ...req.operations, agedWalletCount: 1 } }), /fresh wallets/)

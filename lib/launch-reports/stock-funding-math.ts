@@ -9,6 +9,8 @@ export function applyStockFunding(report: LaunchReport, quotes = report.request.
   if (!report.request.stockQuoteId) return report
   const request = report.request, conversion = request.fundingConversion
   if (!conversion) throw new Error('Stock funding requires its native operating allowances.')
+  const policy = request.injectionLiquidity
+  if (!policy || policy.referenceSymbol === 'OKB') throw new Error('Stock funding requires a native SOL or ETH reserve policy.')
   const op = conversion.nativeOperations, decimals = nativeDecimals(op.currencySymbol)
   const amount = (v: string) => parseAmount(v, decimals)
   const next = structuredClone(report)
@@ -30,7 +32,7 @@ export function applyStockFunding(report: LaunchReport, quotes = report.request.
     const providerFee = ceilDiv(base * 10_000n, 10_000n - BigInt(op.providerFeeBps)) - base
     const recipientBuffers = BigInt(op.recipientCount) * amount(op.recipientBufferAmount), sourceGas = amount(op.sourceGasAmount)
     const funding = base + providerFee + recipientBuffers + sourceGas, agedWallets = BigInt(op.agedWalletCount) * amount(op.agedWalletUnitAmount)
-    const injectionLiquidity = injectionLiquidityRaw({ ...request, fundingConversion: undefined, quote: { symbol: op.currencySymbol, decimals, usdPrice: conversion.nativeUsdPrice }, injectionLiquidity: { ...request.injectionLiquidity!, quoteUsdPrice: conversion.nativeUsdPrice } }, row.fdvUsd ?? null)
+    const injectionLiquidity = injectionLiquidityRaw({ ...request, fundingConversion: undefined, quote: { symbol: op.currencySymbol, decimals, usdPrice: conversion.nativeUsdPrice }, injectionLiquidity: { ...policy, quoteUsdPrice: conversion.nativeUsdPrice } }, row.fdvUsd ?? null)
     const raw = { buys, operations, initialLiquidity: 0n, modelReserves: 0n, providerFee, recipientBuffers, sourceGas, funding, agedWallets, injectionLiquidity, total: funding + agedWallets + injectionLiquidity }
     row.raw = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, v.toString()])) as unknown as LaunchReportAmounts
     row.amounts = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, formatAmount(v, decimals)])) as unknown as LaunchReportAmounts
