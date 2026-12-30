@@ -1,4 +1,4 @@
-import { isXLayer, validateXLayerProfile } from './xlayer'
+import { isXLayer, validateXLayerProfile, xlayerBuyerCount } from './xlayer'
 import { calculateVect, VECT_NATIVE_TERMS } from './xlayer-vect'
 import { validateXLayerV4, V4_NATIVE_TERMS } from './xlayer-v4'
 import { calculateMeteora, isMeteora } from './meteora'
@@ -194,6 +194,8 @@ export function calculateLaunchReport(request: LaunchReportRequest): LaunchRepor
   const supplyRaw = parseAmount(request.base.supply, request.base.decimals)
   const op = request.operations, decimals = request.quote.decimals
   const amount = (key: typeof MONEY_KEYS[number]) => parseAmount(op[key], decimals)
+  const xlayer = isXLayer(request.modelId)
+  const buffer = xlayer ? parseAmount(op.operationalBufferAmount ?? '0', decimals) : 0n
   const operationalRaw = amount('setupAmount') + amount('buyerGasAmount') * BigInt(op.buyerCount) + amount('cleanupAmount') + amount('holderAmount') * BigInt(op.holderCount) + amount('tipAmount') + amount('launchFeeAmount')
   const retainedRaw = percentRaw(supplyRaw, op.retainedPct)
   const warnings = ['Scenario estimates use the supplied terms and ordered purchases; they are not executable transaction quotes.']
@@ -208,7 +210,7 @@ export function calculateLaunchReport(request: LaunchReportRequest): LaunchRepor
   }
   else if (request.termsSource?.kind === 'code-default') warnings.push('Code estimate defaults are not a live launchpad configuration.')
   if (!getAgedWalletUnitAmount(request.quote.symbol) && op.agedWalletCount > 0 && !request.fundingConversion) warnings.push('The aged-wallet unit price is an explicit conversion into the selected quote currency; verify that conversion.')
-  if (operationalRaw - amount('launchFeeAmount') === 0n) warnings.push('Operating allowances are zero: network, setup, cleanup and holder costs are excluded unless added to this scenario.')
+  if (operationalRaw + buffer - amount('launchFeeAmount') === 0n) warnings.push('Operating allowances are zero: network, setup, cleanup and holder costs are excluded unless added to this scenario.')
   if (!op.includeInitialLiquidity) warnings.push('Initial pool liquidity is excluded from the funding total.')
   const rows: LaunchReportRow[] = []
   for (const targetPct of request.targetsPct) for (const liquidity of request.liquidityAmounts?.length ? request.liquidityAmounts : ['0']) {
@@ -216,21 +218,23 @@ export function calculateLaunchReport(request: LaunchReportRequest): LaunchRepor
     try {
       const targetRaw = percentRaw(supplyRaw, targetPct)
       if (targetRaw < retainedRaw) throw new Error('Target control is below the retained supply allocation')
-      const result = adapter({ request, targetPct, targetRaw, supplyRaw, liquidityRaw: parseAmount(liquidity, decimals), buyerCount: op.buyerCount, retainedRaw })
+      const buyerCount = xlayer ? xlayerBuyerCount(request, targetPct) : op.buyerCount
+      const result = adapter({ request, targetPct, targetRaw, supplyRaw, liquidityRaw: parseAmount(liquidity, decimals), buyerCount, retainedRaw })
       if (result.actualBaseRaw < targetRaw) throw new Error('Model did not reach the requested supply target')
       if (result.actualBaseRaw > supplyRaw || result.buyRaw < 0n || (result.fdvQuote !== null && (!Number.isFinite(result.fdvQuote) || result.fdvQuote < 0))) throw new Error('Model returned an invalid amount or price')
       const initialLiquidity = op.includeInitialLiquidity ? result.initialLiquidityRaw ?? 0n : 0n
       const modelReserves = result.refundableReserveRaw ?? 0n
-      const rowOperations = operationalRaw + amount('buyerGasAmount') * BigInt((result.fundedBuyerCount ?? op.buyerCount) - op.buyerCount)
+      const rowOperations = operationalRaw + amount('buyerGasAmount') * BigInt((result.fundedBuyerCount ?? buyerCount) - op.buyerCount)
       const baseFunding = result.buyRaw + initialLiquidity + rowOperations + modelReserves
       const providerFee = ceilDiv(baseFunding * 10_000n, 10_000n - BigInt(op.providerFeeBps)) - baseFunding
       const recipientBuffers = BigInt(op.recipientCount) * amount('recipientBufferAmount'), sourceGas = amount('sourceGasAmount')
-      const funding = baseFunding + providerFee + recipientBuffers + sourceGas
+      // Keep the fixed reserve outside provider gross-up and all swap arithmetic.
+      const funding = baseFunding + providerFee + recipientBuffers + sourceGas + buffer
       const agedWallets = BigInt(op.agedWalletCount) * amount('agedWalletUnitAmount')
       const fx = request.quote.usdPrice === undefined ? null : Number(request.quote.usdPrice)
       const mcUsd = fx === null || result.fdvQuote === null ? null : result.fdvQuote * fx
       const injectionLiquidity = injectionLiquidityRaw(request, mcUsd)
-      const raw = { buys: result.buyRaw, initialLiquidity, operations: rowOperations, modelReserves, providerFee, recipientBuffers, sourceGas, funding, agedWallets, injectionLiquidity, total: funding + agedWallets + injectionLiquidity }
+      const raw = { buys: result.buyRaw, initialLiquidity, operations: rowOperations + buffer, modelReserves, providerFee, recipientBuffers, sourceGas, funding, agedWallets, injectionLiquidity, total: funding + agedWallets + injectionLiquidity }
       const amounts = Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, formatAmount(value, decimals)])) as unknown as LaunchReportAmounts
       Object.assign(row, { status: 'ok', actualPct: Number(result.actualBaseRaw * 100_000_000n / supplyRaw) / 1e6, phase: result.phase, amounts, raw: Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, value.toString()])), fdvQuote: result.fdvQuote, fdvUsd: fx === null || result.fdvQuote === null ? null : result.fdvQuote * fx, totalUsd: fx === null ? null : Number(amounts.total) * fx, details: jsonSafe(result.details), warnings: result.warnings ?? [] })
     } catch (error) { row.error = error instanceof Error ? error.message : 'Unable to calculate this scenario' }
@@ -241,11 +245,11 @@ export function calculateLaunchReport(request: LaunchReportRequest): LaunchRepor
     generatedAt: new Date().toISOString(), title: request.title, ...(request.client ? { client: request.client } : {}), modelId: request.modelId, request: structuredClone(request), rows, warnings,
     assumptions: [
       `Network: ${request.chain || 'As specified by the supplied launch configuration'}.`,
-      `Control includes ${op.retainedPct}% retained allocation; ordered purchases use up to ${op.buyerCount} buyers.${request.modelId === 'pons' && op.curveBuyerCount ? ` Pons uses ${op.curveBuyerCount} curve buyers, plus ${op.poolBuyerCount} buyers only for post-graduation purchases; gas is budgeted for participating buyers.` : ''}`,
+      `Control includes ${op.retainedPct}% retained allocation; ordered purchases use up to ${op.buyerCount} buyers${xlayer && op.poolBuyersAdditional ? ' plus ' + op.poolBuyerCount + ' post-graduation above 80%' : ''}.${request.modelId === 'pons' && op.curveBuyerCount ? ` Pons uses ${op.curveBuyerCount} curve buyers, plus ${op.poolBuyerCount} buyers only for post-graduation purchases; gas is budgeted for participating buyers.` : ''}`,
       request.fundingConversion ? `Native ${request.fundingConversion.nativeOperations.currencySymbol} allowances were converted automatically into ${op.currencySymbol} at ${request.fundingConversion.nativeUsdPrice} USD per native coin and ${request.fundingConversion.quoteUsdPrice} USD per quote unit; ${request.fundingConversion.asOf}. Each allowance is rounded up to the quote currency's smallest unit.` : `All operating allowances are in ${op.currencySymbol}.`,
-      `Operating allowance = setup ${op.setupAmount} + participating buyers × buyer gas ${op.buyerGasAmount} + cleanup ${op.cleanupAmount} + ${op.holderCount} × holder funding ${op.holderAmount} + tip ${op.tipAmount} + launch fee ${op.launchFeeAmount}.`,
+      `Operating allowance = setup ${op.setupAmount} + participating buyers × buyer gas ${op.buyerGasAmount} + cleanup ${op.cleanupAmount} + ${op.holderCount} × holder funding ${op.holderAmount} + tip ${op.tipAmount} + launch fee ${op.launchFeeAmount}${buffer ? ' + ' + op.operationalBufferAmount + ' OKB operational buffer' : ''}.`,
       isXLayer(request.modelId) ? 'Fresh wallets. No acquisition or Husher fee.' : request.fundingConversion ? `Aged wallets = ${op.agedWalletCount} × ${request.fundingConversion.nativeOperations.agedWalletUnitAmount} ${request.fundingConversion.nativeOperations.currencySymbol}; fixed Ghost commercial pricing, converted to ${op.agedWalletUnitAmount} ${request.quote.symbol} each.` : `Aged wallets = ${op.agedWalletCount} × ${op.agedWalletUnitAmount} ${request.quote.symbol}; ${getAgedWalletUnitAmount(request.quote.symbol) ? 'fixed Ghost commercial pricing' : 'explicit quote-currency allowance'}.`,
-      `Provider fee ${op.providerFeeBps} bps is grossed up on purchases, included liquidity, operating allowances and model reserves; recipient buffers and source gas are then added.`,
+      `Provider fee ${op.providerFeeBps} bps is grossed up on purchases, included liquidity, operating allowances and model reserves${buffer ? ' excluding the fixed operational buffer' : ''}; recipient buffers and source gas are then added.`,
       injectionPolicyNote(request),
       ...(request.injectionLiquidity && request.injectionLiquidity.referenceSymbol !== 'OKB' && request.injectionLiquidity.referenceSymbol !== request.quote.symbol ? [`Injection conversion: 1 ${request.injectionLiquidity.referenceSymbol} = $${request.injectionLiquidity.referenceUsdPrice}; 1 ${request.quote.symbol} = $${request.injectionLiquidity.quoteUsdPrice}. Reference rate recorded ${request.injectionLiquidity.asOf}.`] : []),
       isXLayer(request.modelId) ? 'Total = launch funding + injection / MM liquidity.' : 'Total = launch funding + aged wallets + injection / MM liquidity. The MM reserve is held separately; it does not change modeled purchases or MC and is not subject to the launch funding provider fee.',

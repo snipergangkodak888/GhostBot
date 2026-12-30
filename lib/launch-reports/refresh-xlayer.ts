@@ -1,6 +1,6 @@
 import { fetchLaunchData } from './data-fetch'
 import type { LaunchReportRequest } from './types'
-import { isXLayer, validateXLayerProfile, XLAYER_PRESETS } from './xlayer'
+import { isXLayer, validateXLayerProfile, XLAYER_OPERATIONAL_BUFFER, XLAYER_PRESETS } from './xlayer'
 import { VECT_NATIVE_TERMS } from './xlayer-vect'
 import { FLAP_NATIVE_TERMS } from './xlayer-flap'
 import { V4_NATIVE_TERMS } from './xlayer-v4'
@@ -44,6 +44,8 @@ export async function prepareXLayer(request: LaunchReportRequest): Promise<Launc
   const url = 'https://docs.sumo.trade/launch-tokens/' + id + '-launch'
   const price = await xlayerPrice()
   const next = structuredClone(request)
+  // Replace the allowance on refresh, including when loading a pre-buffer draft.
+  next.operations.operationalBufferAmount = XLAYER_OPERATIONAL_BUFFER
   next.quote = { symbol: 'OKB', decimals: 18, usdPrice: price.price, priceAsOf: price.asOf, priceSource: price.source }
   next.terms = { ...terms, _snapshot: { modelId: id, chainId: 196, priceUrl: price.url, observedAt: asOf } }
   next.termsSource = { kind: 'snapshot', label: 'Saved X Layer profile · ' + XLAYER_PRESETS[id].description, asOf, url }

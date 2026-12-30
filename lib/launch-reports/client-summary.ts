@@ -1,4 +1,4 @@
-import { isXLayer } from './xlayer'
+import { isXLayer, xlayerBuyerCount } from './xlayer'
 import type { LaunchReport } from './types'
 import { formatAmount, parseAmount } from './utils'
 import { launchTaxLabel } from './tax'
@@ -6,11 +6,16 @@ import { launchTaxLabel } from './tax'
 /** Short client copy; the complete assumptions and warnings stay in the report data. */
 export function launchReportCautions(report: LaunchReport): string[] {
   if (isXLayer(report.modelId)) {
-    const { buyerCount, buyerGasAmount } = report.request.operations
-    const total = formatAmount(parseAmount(buyerGasAmount, 18) * BigInt(buyerCount), 18)
+    const { buyerGasAmount } = report.request.operations
+    const counts = report.rows.filter(row => row.status === 'ok').map(row => xlayerBuyerCount(report.request, row.targetPct))
+    const buyerCount = counts.length ? Math.min(...counts) : report.request.operations.buyerCount
+    const maxCount = counts.length ? Math.max(...counts) : buyerCount
+    const gas = (count: number) => formatAmount(parseAmount(buyerGasAmount, 18) * BigInt(count), 18)
     return [
       'X Layer is new, so we use fresh wallets at no charge.',
-      `Gas funding for ${buyerCount} buyer wallet${buyerCount === 1 ? '' : 's'} is ${buyerGasAmount} OKB each (${total} OKB total).`,
+      buyerCount === maxCount
+        ? `Gas funding for ${buyerCount} buyer wallet${buyerCount === 1 ? '' : 's'} is ${buyerGasAmount} OKB each (${gas(buyerCount)} OKB total).`
+        : `Gas is ${buyerGasAmount} OKB per buyer (${buyerCount} wallets through 80%, ${maxCount} above 80%).`,
     ]
   }
   const notes: string[] = []

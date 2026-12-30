@@ -1,6 +1,7 @@
 import type { LaunchReportRequest, ModelPreset } from './types'
 import { createGhostOperations } from './pricing'
 
+export const XLAYER_OPERATIONAL_BUFFER = '2.5'
 export const XLAYER_MM = { policyVersion: 'ghost-xlayer-flat-v1', referenceSymbol: 'OKB', amount: '22' } as const
 export const XLAYER_MODELS = ['xlayer-vect', 'xlayer-flap', 'xlayer-uniswap-v2', 'xlayer-uniswap-v3', 'xlayer-uniswap-v4'] as const
 export type XLayerModel = typeof XLAYER_MODELS[number]
@@ -11,7 +12,14 @@ export function isXLayer(id: string): id is XLayerModel {
 function preset(modelId: XLayerModel, label: string, description: string): ModelPreset {
   const pool = modelId.startsWith('xlayer-uniswap')
   const operations = createGhostOperations('OKB')
-  if (!pool) operations.poolBuyerCount = 2
+  // V2 and V3 require a count but publish no default. Keep Ghost's 32.
+  operations.buyerCount = modelId === 'xlayer-flap' ? 40 : modelId === 'xlayer-uniswap-v4' ? 16 : 32
+  operations.operationalBufferAmount = XLAYER_OPERATIONAL_BUFFER
+  if (modelId === 'xlayer-flap') {
+    operations.poolBuyerCount = 1
+    operations.poolBuyersAdditional = true
+    operations.holderCount = 100
+  } else if (modelId === 'xlayer-vect') operations.poolBuyerCount = 2
   // Native funding buffers from Sumo's X Layer draft schemas. These balances
   // stay with the launch wallets and are separate from wallet acquisition.
   operations.buyerGasAmount = '0.01'
@@ -37,7 +45,20 @@ export const XLAYER_PRESETS = {
   'xlayer-uniswap-v4': preset('xlayer-uniswap-v4', 'Uniswap V4 · full range', 'Locked, hookless full-range OKB position with a 1% LP fee.'),
 }
 
+// Old snapshots count the pool wallets within buyerCount, including for Flap.
+export function xlayerBuyerCount(request: LaunchReportRequest, targetPct: number) {
+  const op = request.operations
+  return op.buyerCount + (request.modelId === 'xlayer-flap' && op.poolBuyersAdditional && targetPct > 80 ? op.poolBuyerCount! : 0)
+}
+
 export function validateXLayerProfile(request: LaunchReportRequest) {
+  const op = request.operations
+  if (op.operationalBufferAmount !== undefined && op.operationalBufferAmount !== XLAYER_OPERATIONAL_BUFFER) {
+    throw new Error('Invalid X Layer operational buffer. Generate a new report.')
+  }
+  if (op.poolBuyersAdditional !== undefined && (request.modelId !== 'xlayer-flap' || op.poolBuyersAdditional !== true || !op.poolBuyerCount)) {
+    throw new Error('Separate post-graduation buyers require an X Layer Flap pool buyer count.')
+  }
   if (request.chain !== 'X Layer' || request.quote.symbol !== 'OKB' || request.quote.address || request.quote.decimals !== 18 ||
       request.base.decimals !== 18 || request.base.supply !== '1000000000' || request.operations.retainedPct !== 0) {
     throw new Error('X Layer requires native OKB, one billion tokens and zero retained supply.')

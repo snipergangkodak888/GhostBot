@@ -44,6 +44,10 @@ export interface LaunchOperations {
   injectionWalletCount?: number
   curveBuyerCount?: number
   poolBuyerCount?: number
+  /** Flap X Layer counts post-graduation buyers separately from the curve bundle. */
+  poolBuyersAdditional?: boolean
+  /** Fixed launch funding reserve. Absent in earlier snapshots. */
+  operationalBufferAmount?: string
   retainedPct: number
   includeInitialLiquidity: boolean
   setupAmount: string
