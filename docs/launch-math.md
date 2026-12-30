@@ -7,7 +7,7 @@ The builder ships through Ghost's existing application deployment at `/admin/lau
 ## Everyday workflow
 
 1. Sign in as a Ghost administrator and open **Launch Math** at `/admin/launch-math`.
-2. Choose the launchpad or DEX. A client name is optional. The standard supply comparisons, 125 aged wallets and venue operating allowances are already included.
+2. Choose the launchpad or DEX. A client name is optional. The standard supply comparisons, venue wallet defaults and operating allowances are already included.
 3. For a new pool, keep the displayed standard liquidity comparison or tap a single pool amount. This is the money supplied before token purchases.
 4. Tap **Generate report**. Ghost retrieves supported current protocol settings and prices, then scrolls to the results. Progress appears beside the button; failed requests have a visible retry action.
 5. Tap **Download image** to share the report. CSV and JSON are also available. Exports use the configuration captured when the report was generated.
@@ -16,10 +16,19 @@ The builder ships through Ghost's existing application deployment at `/admin/lau
 
 Each supply percentage is the share of total token supply held after purchases, including any retained allocation in the setup. MC (market cap) is the value of all tokens at the modeled price after purchases. Total funding includes launch funding, the aged-wallet budget and injection / MM liquidity; pool liquidity and unused reserves remain assets. These definitions also appear beside the web results.
 
+## X Layer
+
+Set the server-only `SUMO_API_KEY_READ_ONLY` to a Sumo read-only REST key. Ghost reads OKB/USD from `GET /market/sol-price-usd?chainId=eip155:196`, checks the returned chain and rejects prices older than five minutes. ETH/USD comes from Coinbase. A failed price refresh stops generation. Sumo restricts launch terms to Trader accounts. The profiles use settings captured on 2026-12-30. Verify them before quoting and update the profile constants and their observation dates together if terms change. Ghost never creates a Sumo draft or places a trade.
+
+Choose X Layer in Launch Math or Launch Calc. These profiles use one billion tokens, native OKB, no team allocation and 32 fresh buyers by default. Wallet acquisition and Husher funding cost zero. Funding includes a 0.01 OKB gas balance per buyer and a 0.1 OKB setup balance on VECT, Flap and Uniswap V4. The MM reserve uses the EVM policy converted to OKB. Estimates exclude Sumo tickets and separate service fees.
+
+- [VECT](https://docs.sumo.trade/launch-tokens/xlayer-vect-launch) and [Flap](https://docs.sumo.trade/launch-tokens/xlayer-flap-launch) model standard untaxed launches through 79% on the curve and graduation from 80%. They assume migration of the full raised reserve to Uniswap V2. Flap includes a refundable 2% buffer on the crossing purchase.
+- [Uniswap V2](https://docs.sumo.trade/launch-tokens/xlayer-uniswap-v2-launch) and [full-range V3](https://docs.sumo.trade/launch-tokens/xlayer-uniswap-v3-launch) assume a 0.30% fee. The [V4](https://docs.sumo.trade/launch-tokens/xlayer-uniswap-v4-launch) profile models a locked, hookless full-range pool with a 1% fee for each selected LP amount. Single-sided liquidity is outside this profile. Pool reports compare 10 and 20 OKB by default.
+
 ## Quick reports in Telegram
 
 1. Open the internal Ghost bot and send `/launchmath`, or tap **Launch Math**, for image reports.
-2. Choose **Solana**, **BNB**, **Robinhood** or **DEX examples**, then choose a venue.
+2. Choose **Solana**, **BNB**, **Robinhood**, **X Layer** or **DEX examples**, then choose a venue.
 3. Keep the displayed standard settings and tap **Generate image**. Pool examples also let you choose from the standard liquidity amounts.
 4. Ghost checks current settings, calculates the report and displays an inline photo in the same conversation. Tap to view it or forward it directly. The original PNG remains available from the web builder. Temporary data failures retry automatically.
 
@@ -27,7 +36,7 @@ Client images keep the footer to supply accumulation, aged wallets, MM liquidity
 
 The bot uses the same standard supply comparisons, 125-wallet default and fixed wallet prices as the web tool. **Change aged wallets** accepts a whole-number count, including zero for existing wallets, for every venue. The count stays with the report through tax/liquidity changes, generation and retries. There are no curve constants, opening ticks or quote tables to enter. For a client name or a custom setup, use the web builder.
 
-`/launchcalc` (or **Launch Calc**) opens the separate text capital calculator. Choose the chain and venue. Venues with configurable tax ask for it next: Pons accepts a typed creator tax from 0–10% with a default 0% shortcut; Stonkfun and its LaunchLab profile offer 0%, 1% and 3% holder tax. Then choose a target supply-control percentage, launch MC in USD, or total budget in USD. A budget such as `20k` includes aged wallets, operations, any initial LP and MM liquidity; the remaining capital funds supply accumulation. The calculator solves for the affordable supply control and resulting MC, including any MM increase at higher MC. Wallet, tax and MM edits keep the total budget fixed and recalculate supply. Funds that cannot be allocated within the venue’s supported range remain unused. Stock budgets are checked against live funding routes before a result is returned. The selected tax applies to the first quote. DEX quotes also ask for initial pool liquidity. The response shows the capital requirement and breakdown, with controls to change the target, MM reserve, aged-wallet count and supported tax. Wallet counts default to 125 and stay with the quote while editing other settings. A new quote resets to the default. The wallet line reads “for aged wallets + Husher funding”; per-wallet prices remain fixed. This flow does not create an image job.
+`/launchcalc` (or **Launch Calc**) opens the separate text capital calculator. Choose the chain and venue. Venues with configurable tax ask for it next: Pons accepts a typed creator tax from 0–10% with a default 0% shortcut; Stonkfun and its LaunchLab profile offer 0%, 1% and 3% holder tax. Then choose a target supply-control percentage, launch MC in USD, or total budget in USD. A budget such as `20k` includes aged wallets, operations, any initial LP and MM liquidity; the remaining capital funds supply accumulation. The calculator solves for the affordable supply control and resulting MC, including any MM increase at higher MC. Wallet, tax and MM edits keep the total budget fixed and recalculate supply. Funds that cannot be allocated within the venue’s supported range remain unused. Stock budgets are checked against live funding routes before a result is returned. The selected tax applies to the first quote. DEX quotes also ask for initial pool liquidity. The response shows the capital requirement and breakdown, with controls to change the target, MM reserve, aged-wallet count and supported tax. Where available, aged wallet counts default to 125 and stay with the quote while editing other settings. A new quote resets to the default. The wallet line reads “for aged wallets + Husher funding”; per-wallet prices remain fixed. This flow does not create an image job.
 
 This flow is available to active enrolled team members in direct messages or configured launch, trade and management groups. The detailed web builder retains the normal administrator login. Queued report jobs and duplicate protection prevent repeat taps or webhook delivery from starting the same job twice. Generating a report does not buy wallets or execute a launch; the existing launch workflow remains separate.
 

@@ -1,3 +1,4 @@
+import { xlayerPrice } from '@/lib/launch-reports/refresh-xlayer'
 import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import { verifyAdminToken } from '@/lib/auth'
@@ -7,8 +8,9 @@ export async function GET(req: Request) {
   const token = cookies().get('admin_token')?.value
   try { if (!token || (await verifyAdminToken(token)).role !== 'admin') throw new Error('Unauthorized') } catch { return NextResponse.json({ error: 'Admin sign-in required.' }, { status: 401 }) }
   const symbol = new URL(req.url).searchParams.get('symbol')?.toUpperCase() || ''
-  if (!['SOL', 'ETH', 'BNB', 'USDC', 'USDT'].includes(symbol)) return NextResponse.json({ error: 'Enter a dated USD price for this quote token.' }, { status: 400 })
+  if (!['SOL', 'ETH', 'BNB', 'OKB', 'USDC', 'USDT'].includes(symbol)) return NextResponse.json({ error: 'Enter a dated USD price for this quote token.' }, { status: 400 })
   try {
+    if (symbol === 'OKB') return NextResponse.json({ symbol, ...await xlayerPrice() }, { headers: { 'Cache-Control': 'no-store' } })
     const url = `https://api.coinbase.com/v2/prices/${symbol}-USD/spot`
     const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10000) })
     if (!response.ok) throw new Error('Price service is unavailable. Enter a price manually or use native values.')

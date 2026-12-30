@@ -14,8 +14,19 @@ const getters = Object.fromEntries(Object.entries({
 }).map(([key, value]) => [toFunctionSelector(key), word(value)]))
 export async function prepareCalculatorFixture(request) {
   const oldFetch = globalThis.fetch, model = request.modelId
+  const oldKey = process.env.SUMO_API_KEY_READ_ONLY
+  if (model.startsWith('xlayer-')) process.env.SUMO_API_KEY_READ_ONLY = 'test-terms-only'
   globalThis.fetch = async (url, options) => {
     url = String(url)
+    if (url.startsWith('https://api.sumo.trade/')) {
+      const u = new URL(url)
+      assert.equal(options.method, 'GET')
+      assert.equal(options.redirect, 'error')
+      assert.equal(options.headers.Authorization, 'Bearer test-terms-only')
+      assert.equal(u.pathname, '/market/sol-price-usd')
+      assert.equal(u.search, '?chainId=eip155:196')
+      return Response.json({ chain: 'eip155:196', solPriceUsd: 87.29, asOfMs: Date.now() })
+    }
     if (url.includes('coinbase.com')) {
       const symbol = /prices\/(\w+)-USD/.exec(url)[1]
       return Response.json({ data: { amount: { SOL: '100', ETH: '2000', BNB: '600', USDC: '1' }[symbol] } })
@@ -53,5 +64,9 @@ export async function prepareCalculatorFixture(request) {
     } else throw new Error(`Unexpected fixture read: ${body.method}`)
     return Response.json({ jsonrpc: '2.0', id: body.id, result })
   }
-  try { return await prepareLaunchReport(request) } finally { globalThis.fetch = oldFetch }
+  try { return await prepareLaunchReport(request) } finally {
+    globalThis.fetch = oldFetch
+    if (oldKey === undefined) delete process.env.SUMO_API_KEY_READ_ONLY
+    else process.env.SUMO_API_KEY_READ_ONLY = oldKey
+  }
 }

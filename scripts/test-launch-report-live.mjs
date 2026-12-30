@@ -58,7 +58,7 @@ async function testVenue(model) {
   try {
     const prepared = await prepareLaunchReport(draft)
     assert.deepEqual(draft, before, 'Live preparation mutated the defaults')
-    assert.equal(prepared.quote.priceSource, 'Coinbase spot')
+    assert.equal(prepared.quote.priceSource, model.id.startsWith('xlayer-') ? 'Sumo OKB/USD' : 'Coinbase spot')
     assert.ok(Date.now() - Date.parse(prepared.quote.priceAsOf) < 30 * 60 * 1000, 'Price must be current')
     if (supportedRefreshModels.includes(model.id)) {
       assert.equal(prepared.termsSource.kind, 'snapshot')

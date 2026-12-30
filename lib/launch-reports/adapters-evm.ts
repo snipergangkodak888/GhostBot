@@ -37,6 +37,7 @@ import {
 } from './amm-math/fourmeme-launch-rules';
 import { invertV2GraduatedPoolBuy, type V2GraduatedPoolState } from './amm-math/v2-graduated-pool';
 import { fourCurveCost, fourCurveFdv, fourProtocolFee } from './four-curve';
+import { validateXLayerFlap } from './xlayer-flap';
 
 const WAD = 10n ** 18n;
 type Terms = Record<string, unknown>;
@@ -235,7 +236,9 @@ function calculateFlap(ctx: AdapterContext): AdapterResult {
   const t = ctx.request.terms;
   const cls = quoteClass(t);
   const chain = t.chain ?? 'bsc';
-  if (chain !== 'bsc' && chain !== 'robinhood') throw new Error('Flap chain must be bsc or robinhood.');
+  const xlayer = ctx.request.modelId === 'xlayer-flap';
+  const xlayerWalletCap = xlayer ? validateXLayerFlap(ctx) : undefined;
+  if (!xlayer && chain !== 'bsc' && chain !== 'robinhood') throw new Error('Flap chain must be bsc or robinhood.');
   if (ctx.request.quote.decimals > 18) throw new Error('Flap quote decimals must be at most 18.');
   const custom = t.customTerms === true;
   if (!custom && (chain !== 'bsc' || ctx.request.quote.symbol.toUpperCase() !== 'BNB' || ctx.request.quote.decimals !== 18)) {
@@ -259,7 +262,7 @@ function calculateFlap(ctx: AdapterContext): AdapterResult {
   const walletCap = chain === 'robinhood'
     ? resolveFlapRobinhoodWalletBudget(graduation ? 'graduation_bundle' : 'bundle', cls === 'native' ? 'native' : 'erc20')
     : FLAP_SHARED_WALLET_BUDGET_BY_QUOTE_CLASS[cls];
-  enforcePolicy(ctx, walletCap, 99);
+  enforcePolicy(ctx, xlayerWalletCap ?? walletCap, 99);
   const poolBuyers = usesPool ? ctx.request.operations.poolBuyerCount ?? 2 : 0;
   const curveBuyers = usesPool ? ctx.request.operations.curveBuyerCount ?? ctx.buyerCount - poolBuyers : ctx.buyerCount;
   if (curveBuyers < 1 || poolBuyers < 0 || (usesPool && (poolBuyers < 1 || curveBuyers + poolBuyers !== ctx.buyerCount))) {
@@ -267,6 +270,9 @@ function calculateFlap(ctx: AdapterContext): AdapterResult {
   }
   const curveTarget = graduation ? state.dexSupplyThreshold : ctx.targetRaw;
   const curveAllocations = splits(curveTarget, curveBuyers);
+  if (xlayer && graduation && curveAllocations[curveBuyers - 1] * 10000n < ctx.supplyRaw * 41n) {
+    throw new Error('The Flap graduation buyer needs at least 0.41% of supply.');
+  }
   if (perWalletCapRaw !== undefined && curveAllocations.some((amount) => amount > perWalletCapRaw)) {
     throw new Error(`The ${capPct}% per-wallet curve cap requires more curve buyers. Use 0 only for a verified uncapped token type.`);
   }
@@ -289,6 +295,9 @@ function calculateFlap(ctx: AdapterContext): AdapterResult {
   let reserveRaw = 0n;
   if (graduation) {
     let pool = modelFlapGraduatedPool({ buyTaxBps: poolBuyTaxBps, curveReserveAtThreshold: state.reserve, dexSupplyThreshold: state.dexSupplyThreshold, totalSupply: ctx.supplyRaw, quoteRetentionBps: BigInt(integerTerm(t, 'migrationRetentionBps', 0, 0, 9999)) });
+    // Flap seeds the remaining tokens and curve reserve on both chains.
+    // X Layer migrates to Uniswap V2 (30 bps), not PancakeSwap V2 (25 bps).
+    if (xlayer) pool.feeBps = integerTerm(t, 'poolFeeBps', undefined, 0, 9999);
     const poolBuys: Array<Record<string, unknown>> = [];
     const targetPool = ctx.targetRaw - actualBaseRaw;
     for (const target of targetPool > 0n ? splits(targetPool, poolBuyers) : []) {
@@ -308,12 +317,14 @@ function calculateFlap(ctx: AdapterContext): AdapterResult {
     details.crossingRefundableHeadroomRaw = reserveRaw;
   }
   return {
-    buyRaw, actualBaseRaw, fdvQuote, refundableReserveRaw: reserveRaw, phase: usesPool ? 'Curve + PancakeSwap V2' : graduation ? 'Curve → migration' : 'Bonding curve',
+    buyRaw, actualBaseRaw, fdvQuote, refundableReserveRaw: reserveRaw, phase: usesPool ? (xlayer ? 'Curve + Uniswap V2' : 'Curve + PancakeSwap V2') : graduation ? 'Curve → migration' : 'Bonding curve',
     details,
     warnings: [
-      ...(recordedSnapshot(ctx) ? [] : [custom ? 'Flap custom terms are caller-supplied scenario inputs.' : 'Flap BNB values are the supplied estimate profile; refresh the Portal configuration for a new client quote.']),
+      ...(xlayer || recordedSnapshot(ctx) ? [] : [custom ? 'Flap custom terms are caller-supplied scenario inputs.' : 'Flap BNB values are the supplied estimate profile; refresh the Portal configuration for a new client quote.']),
       ...(cls !== 'native' ? ['Amounts are in the quote asset. Native-to-quote conversion, hop reserves and native gas require separate funding allowances.'] : []),
-      ...(graduation ? ['Migration retention and pool tax are modeled inputs. The total includes the source planner’s refundable 2% crossing reserve.'] : []),
+      ...(graduation ? [xlayer
+        ? 'Assumes the full curve reserve migrates to Uniswap V2 at 0.30% swap fees. Includes a refundable planning buffer of 2% on the crossing buy.'
+        : 'Migration retention and pool tax are modeled inputs. The total includes the source planner’s refundable 2% crossing reserve.'] : []),
     ],
   };
 }
@@ -433,11 +444,11 @@ function calculateFourMeme(ctx: AdapterContext): AdapterResult {
   };
 }
 
-export const EVM_MODEL_IDS = ['flap', 'letscash', 'lunch-v3', 'lunch-v4-tax', 'lunch-v4-rewards', 'pools-instant', 'sushi-launchpad', 'fourmeme'] as const;
+export const EVM_MODEL_IDS = ['flap', 'xlayer-flap', 'letscash', 'lunch-v3', 'lunch-v4-tax', 'lunch-v4-rewards', 'pools-instant', 'sushi-launchpad', 'fourmeme'] as const;
 
 export function calculateEvm(ctx: AdapterContext): AdapterResult {
   switch (ctx.request.modelId) {
-    case 'flap': return calculateFlap(ctx);
+    case 'flap': case 'xlayer-flap': return calculateFlap(ctx);
     case 'letscash': return calculateLetsCash(ctx);
     case 'lunch-v3': case 'lunch-v4-tax': case 'lunch-v4-rewards': return calculateLunch(ctx);
     case 'pools-instant': return calculatePools(ctx);

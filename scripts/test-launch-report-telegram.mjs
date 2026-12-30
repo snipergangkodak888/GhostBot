@@ -27,7 +27,7 @@ const callback = button => flow.parseLaunchMathCallback(button.callback_data)
 // Every supported venue is reachable in two menu taps, with no typed configuration.
 const home = flow.launchMathHomeView()
 const homeActions = buttons(home).map(callback)
-assert.equal(homeActions.length, 4)
+assert.equal(homeActions.length, 5)
 const discovered = new Set()
 for (const action of homeActions) {
   assert.equal(action.action, 'group')
@@ -43,6 +43,13 @@ for (const action of homeActions) {
     const generate = callback(buttons(review)[0])
     assert.equal(generate.action, 'generate')
     assert.deepEqual(generate.selection, choice.selection)
+    if (action.group === 'xlayer') {
+      assert.match(review.text, /Fresh wallets at no charge/)
+      assert.ok(!buttons(review).some(b => b.callback_data.startsWith('lm:wallets:')))
+      assert.equal(callback({ callback_data: 'lm:generate:' + choice.selection.modelId + ':compare::50' }), null)
+      for (const option of buttons(review)) assert.ok(callback(option))
+      continue
+    }
     assert.match(review.text, choice.selection.modelId.startsWith('meteora-') ? /Every total includes 25 aged wallets/ : /Every total includes 125 aged wallets/)
     assert.match(review.text, /does not launch a token or move funds/)
     for (const option of buttons(review)) assert.ok(callback(option), 'Liquidity and navigation callbacks must parse')

@@ -28,7 +28,7 @@ for (const [name, hash] of Object.entries(manifest.files)) {
 }
 
 equals(GHOST_WALLET_PRICING, { SOL: '0.10', ETH: '0.01', BNB: '0.02' })
-equals(getModelCatalog().length, 18)
+equals(getModelCatalog().length, 23)
 const needsTerms = new Set(['lunch-v3', 'lunch-v4-tax', 'lunch-v4-rewards', 'sushi-launchpad', 'fourmeme'])
 for (const model of getModelCatalog()) {
   const request = createDefaultRequest(model.id)
@@ -40,7 +40,7 @@ for (const model of getModelCatalog()) {
   const report = calculateLaunchReport(request)
   check(report.rows.length <= 64)
   equals(report.request.quote.usdPrice, undefined)
-  if (needsTerms.has(model.id)) { check(report.rows.every(row => row.status === 'unavailable' && row.error)); continue }
+  if (model.id.startsWith('xlayer-') || needsTerms.has(model.id)) { check(report.rows.every(row => row.status === 'unavailable' && row.error)); continue }
   for (const row of report.rows) {
     check(row.status === 'ok', `${model.id}: ${row.error}`)
     check(row.actualPct! >= row.targetPct)
@@ -171,4 +171,4 @@ equals(evm(four, 50).buyRaw, 5n * 10n ** 18n)
 check(evm(four, 85).buyRaw > 20n * 10n ** 18n)
 throws(() => evm(four, 55), /exactly 55/)
 
-console.log(`Launch report engine: ${assertions} assertions passed across all 18 model entries, funding, FX, limits, transfer fees, graduation and immutable source hashes.`)
+console.log(`Launch report engine: ${assertions} assertions passed across all ${getModelCatalog().length} model entries, funding, FX, limits, transfer fees, graduation and immutable source hashes.`)

@@ -1,3 +1,5 @@
+import { prepareXLayer } from './refresh-xlayer'
+import { isXLayer } from './xlayer'
 import { fetchLaunchData } from './data-fetch'
 import type { LaunchReportRequest } from './types'
 import { refreshLaunchTerms, supportedRefreshModels } from './refresh'
@@ -46,7 +48,8 @@ export async function prepareLaunchReport(request: LaunchReportRequest): Promise
   let next = currentWalletPricingDraft(request)
   delete next.injectionLiquidity
   const symbol = next.quote.symbol.toUpperCase()
-  if (!next.quote.usdPrice || next.quote.priceSource === 'Coinbase spot') {
+  if (isXLayer(next.modelId)) next = await prepareXLayer(next)
+  else if (!next.quote.usdPrice || next.quote.priceSource === 'Coinbase spot') {
     const price = await spot(symbol)
     next.quote = { ...next.quote, usdPrice: price.price, priceSource: price.source, priceAsOf: price.asOf }
   }

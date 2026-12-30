@@ -848,7 +848,7 @@ function agedWalletPrompt(count: number) {
 
 function launchTargetPrompt(metric: LaunchTargetMetric, venueName: string) {
   return metric === "budget"
-    ? `💰 Enter the total budget for ${venueName} in USD.\n\nExamples: 20k or $20,000\n\nThis includes aged wallets, launch costs and MM liquidity. The rest goes toward supply accumulation.\n\nSend /cancel to stop.`
+    ? `💰 Enter the total budget for ${venueName} in USD.\n\nExamples: 20k or $20,000\n\nThis includes launch costs, any wallet purchases and MM liquidity. The rest goes toward supply accumulation.\n\nSend /cancel to stop.`
     : metric === "supply"
     ? `🎯 Enter the desired total supply control for ${venueName}.\n\nExample: 67.37%\n\nSend /cancel to stop.`
     : `🎯 Enter the desired launch market cap for ${venueName} in USD.\n\nExamples: $81.4K or 81400\n\nSend /cancel to stop.`
@@ -1016,7 +1016,7 @@ async function sendCalculatedLaunchQuote(
   }, chatId)
   return editOrSendWorkflowMessage(token, chatId, messageId, formatLaunchQuote(quote), [
     [{ text: metric === "budget" ? "💰 Change budget" : "🎯 Change target", callback_data: "launch:adjust:target" }, { text: "💧 Change MM reserve", callback_data: "launch:adjust:mm" }],
-    ...(!isMeteora(pad.id) ? [[{ text: `Change aged wallets (${quote.report.request.operations.agedWalletCount})`, callback_data: "launch:adjust:wallets" }]] : []),
+    ...(pad.chainId !== "xlayer" && !isMeteora(pad.id) ? [[{ text: `Change aged wallets (${quote.report.request.operations.agedWalletCount})`, callback_data: "launch:adjust:wallets" }]] : []),
     ...(isMeteora(pad.id) ? [[{ text: "Change initial LP", callback_data: "launch:adjust:lp" }, { text: `Bundle wallets (${quote.report.request.operations.buyerCount})`, callback_data: "launch:adjust:bundle" }]] : []),
     ...(launchTaxConfig(pad.id, state.launchStockQuoteId) ? [[{ text: isMeteora(pad.id) ? "Change pool fee" : "Change tax", callback_data: "launch:adjust:tax" }]] : []),
     [{ text: "🆕 New launch quote", callback_data: "launch:start" }],
@@ -2139,7 +2139,7 @@ async function processState(token: string, chatId: number | string, telegramId: 
     } catch (error) {
       const budget = state.launchMetric === 'budget'
       if (budget) await setState(telegramId, { ...state, launchTarget: Number(target) }, chatId)
-      await editOrSendWorkflowMessage(token, chatId, workflowMessageId, `⚠️ ${error instanceof Error ? error.message : "I could not calculate that launch."}\n\nTry another ${budget ? 'budget' : 'target'} or send /cancel.`, budget ? [[{ text: isMeteora(state.launchVenueId) ? 'Change bundle wallets' : 'Change aged wallets', callback_data: 'launch:adjust:wallets' }, { text: 'Change MM reserve', callback_data: 'launch:adjust:mm' }]] : [])
+      await editOrSendWorkflowMessage(token, chatId, workflowMessageId, `⚠️ ${error instanceof Error ? error.message : "I could not calculate that launch."}\n\nTry another ${budget ? 'budget' : 'target'} or send /cancel.`, budget ? [[...(launchPad(state.launchVenueId)?.chainId === 'xlayer' ? [] : [{ text: isMeteora(state.launchVenueId) ? 'Change bundle wallets' : 'Change aged wallets', callback_data: 'launch:adjust:wallets' }]), { text: 'Change MM reserve', callback_data: 'launch:adjust:mm' }]] : [])
     }
     await deleteWorkflowMessages(token, chatId, [telegramMessageId(message)])
     return true
@@ -3124,6 +3124,7 @@ async function handleCallback(token: string, chatId: number | string, telegramId
       return beginTextWorkflow({ token, chatId, telegramId, reviewMessageId: callbackMessageId, state: { ...state, action: "launch_calc_value" }, text: launchTargetPrompt(state.launchMetric as LaunchTargetMetric, pad.name) })
     }
     if (id === "wallets") {
+      if (pad.chainId === "xlayer") return workflowReply("X Layer uses fresh wallets at no charge.")
       return beginTextWorkflow({ token, chatId, telegramId, reviewMessageId: callbackMessageId, state: { ...state, action: "launch_calc_wallets" }, text: agedWalletPrompt(state.launchAgedWalletCount ?? GHOST_DEFAULT_AGED_WALLET_COUNT) })
     }
     if (id === "mm") {

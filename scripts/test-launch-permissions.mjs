@@ -229,7 +229,7 @@ assert.match(await timingReply('/launchcalc@test_bot', memberId), /Launch capita
 assert.match(await timingReply('🚀 Launch Calc', memberId), /Launch capital calculator/)
 assert.match(await callback(memberId, 'launch:chain:sol'), /Solana launchpad/)
 const catalogue = load('lib/launch-reports/venues.ts').getLaunchVenues()
-for (const group of ['solana', 'bnb', 'robinhood', 'dex']) {
+for (const group of ['solana', 'bnb', 'robinhood', 'xlayer', 'dex']) {
   await callback(memberId, `launch:chain:${group}`)
   assert.deepEqual(lastButtons().filter(button => button.callback_data.startsWith('launch:venue:')).map(button => button.callback_data.slice('launch:venue:'.length)), catalogue.filter(venue => venue.chainId === group).map(venue => venue.id))
 }
@@ -372,6 +372,11 @@ for (const venue of catalogue) {
     assert.match(await timingReply(value), /Capital requirement/, `${venue.id} ${metric} Telegram flow`)
     assert(messages.at(-1).text.length < 4096, `${venue.id} text fits Telegram`)
     assert.equal(reportJobs.length, 0, 'All calculator venues return text without queueing images')
+    if (venue.chainId === 'xlayer') {
+      assert.match(messages.at(-1).text, /0 OKB for fresh wallets/)
+      assert.ok(!lastButtons().some(button => button.callback_data === 'launch:adjust:wallets'))
+      continue
+    }
     assert(lastButtons().some(button => button.text === (venue.id.startsWith('meteora-') ? 'Bundle wallets (25)' : 'Change aged wallets (125)')), 'New quotes reset the wallet count')
     await callback(memberId, 'launch:adjust:wallets')
     assert.match(await timingReply('50'), /Capital requirement/, `${venue.id} ${metric} wallet adjustment`)

@@ -1,0 +1,191 @@
+{
+  "vect": {
+    "creatorFeeBps": 30,
+    "devOnlyLaunchEnabled": true,
+    "drift": [],
+    "feeBps": 100,
+    "maxTargetPct": {
+      "bundle": 79,
+      "graduation_bundle": 99
+    },
+    "maxWallets": {
+      "bundle": {
+        "erc20": 73,
+        "native": 96
+      },
+      "graduation_bundle": {
+        "erc20": 54,
+        "native": 63
+      }
+    },
+    "quotes": [
+      {
+        "allowed": true,
+        "decimals": 18,
+        "name": "OKB",
+        "native": true,
+        "pairedToken": "0x0000000000000000000000000000000000000000",
+        "quoteId": "native",
+        "reserve": "20000000000000000000",
+        "symbol": "OKB"
+      }
+    ],
+    "sellBuyCleanupAvailable": true,
+    "ethUsd": 87.28587063514485,
+    "market": {
+      "native": {
+        "quoteRate": null,
+        "quoteUsd": 87.28587063514485
+      }
+    }
+  },
+  "flap": {
+    "canLaunch": true,
+    "crossingMinSupplyPct": 0.41,
+    "curve": {
+      "bondingCurveFeeBps": "125",
+      "dexSupplyThreshold": "800000000000000000000000000",
+      "effectiveBuyFeeBps": "100",
+      "h": "108002126000000000000000000",
+      "k": "31301060059500000000000000000",
+      "maxBuyAmount": "0",
+      "maxBuyPerOriginBps": 0,
+      "protocolBuyFeeBps": "100",
+      "r": "28250000000000000000",
+      "tokenVersion": 2
+    },
+    "migrationDexIds": {
+      "uniswap-v2": 1
+    },
+    "portalAddress": "0xb30D8c4216E1f21F27444D2FfAee3ad577808678",
+    "portalImplementationAddress": "0x148c9B0513cB82143fd886F9e332A40a7992B02d",
+    "quoteDecimals": 18,
+    "quoteRate": null,
+    "quoteSymbol": "OKB",
+    "quoteToken": null,
+    "standardMaxWalletSupplyPct": null,
+    "tokenKind": "standard",
+    "walletBudget": {
+      "bundle": 54,
+      "graduation_bundle": 51
+    }
+  },
+  "uniswap-v2": {
+    "allowed": true,
+    "chainId": "eip155:196",
+    "customQuote": false,
+    "ethUsd": 87.28587063514485,
+    "launchpad": "xlayer-uniswap-v2",
+    "nativeQuote": true,
+    "quoteDecimals": 18,
+    "quoteError": null,
+    "quoteName": "OKB",
+    "quoteRate": null,
+    "quoteSymbol": "OKB",
+    "quoteToken": null,
+    "quoteUsd": 87.28587063514485
+  },
+  "uniswap-v3": {
+    "allowed": true,
+    "chainId": "eip155:196",
+    "customQuote": false,
+    "ethUsd": 87.28587063514485,
+    "launchpad": "xlayer-uniswap-v3",
+    "nativeQuote": true,
+    "quoteDecimals": 18,
+    "quoteError": null,
+    "quoteName": "OKB",
+    "quoteRate": null,
+    "quoteSymbol": "OKB",
+    "quoteToken": null,
+    "quoteUsd": 87.28587063514485
+  },
+  "uniswap-v4-10": {
+    "allowed": true,
+    "canLaunch": true,
+    "chainId": "eip155:196",
+    "customQuote": false,
+    "defaultFeeBps": 100,
+    "delegateAddress": "0x2f7d8665A6Bbc5E8ad4D335EE7A51904eB2B8238",
+    "effectiveStartMarketCapByOrdering": {
+      "token0": null,
+      "token1": "10000000000000000000"
+    },
+    "effectiveStartMarketCapQuoteWei": "10000000000000000000",
+    "ethUsd": 87.29126609861169,
+    "feeBps": 100,
+    "feeLockerAddress": "0xbEb0fA622040B05bf49E831aFdB2300FA1598028",
+    "feePips": 10000,
+    "holderCleanupSupported": true,
+    "devSupplyPct": 0,
+    "launchFeeWei": "0",
+    "launchpad": "xlayer-uniswap-v4",
+    "liquidityMode": "full_range",
+    "liquidityQuoteWei": "10000000000000000000",
+    "lockLiquidity": true,
+    "maxBundleWallets": 80,
+    "maxFeeBps": 1000,
+    "maxSupplyControlPct": 99.9999,
+    "maxSupplyWei": "1000000000000000000000000000000000",
+    "minFeeBps": 1,
+    "minSupplyWei": "1000000000000000000",
+    "nativeQuote": true,
+    "pairToken": "0x0000000000000000000000000000000000000000",
+    "positionSupplyWei": "1000000000000000000000000000",
+    "quoteDecimals": 18,
+    "quoteError": null,
+    "quoteName": "OKB",
+    "quoteRate": null,
+    "quoteSymbol": "OKB",
+    "quoteToken": null,
+    "quoteUsd": 87.29126609861169,
+    "startMarketCapQuoteWei": null,
+    "supplyWei": "1000000000000000000000000000",
+    "termsError": null,
+    "tickSpacing": 200
+  },
+  "uniswap-v4-20": {
+    "allowed": true,
+    "canLaunch": true,
+    "chainId": "eip155:196",
+    "customQuote": false,
+    "defaultFeeBps": 100,
+    "delegateAddress": "0x2f7d8665A6Bbc5E8ad4D335EE7A51904eB2B8238",
+    "effectiveStartMarketCapByOrdering": {
+      "token0": null,
+      "token1": "20000000000000000000"
+    },
+    "effectiveStartMarketCapQuoteWei": "20000000000000000000",
+    "ethUsd": 87.29126609861169,
+    "feeBps": 100,
+    "feeLockerAddress": "0xbEb0fA622040B05bf49E831aFdB2300FA1598028",
+    "feePips": 10000,
+    "holderCleanupSupported": true,
+    "devSupplyPct": 0,
+    "launchFeeWei": "0",
+    "launchpad": "xlayer-uniswap-v4",
+    "liquidityMode": "full_range",
+    "liquidityQuoteWei": "20000000000000000000",
+    "lockLiquidity": true,
+    "maxBundleWallets": 80,
+    "maxFeeBps": 1000,
+    "maxSupplyControlPct": 99.9999,
+    "maxSupplyWei": "1000000000000000000000000000000000",
+    "minFeeBps": 1,
+    "minSupplyWei": "1000000000000000000",
+    "nativeQuote": true,
+    "pairToken": "0x0000000000000000000000000000000000000000",
+    "positionSupplyWei": "1000000000000000000000000000",
+    "quoteDecimals": 18,
+    "quoteError": null,
+    "quoteName": "OKB",
+    "quoteRate": null,
+    "quoteSymbol": "OKB",
+    "quoteToken": null,
+    "quoteUsd": 87.29126609861169,
+    "startMarketCapQuoteWei": null,
+    "supplyWei": "1000000000000000000000000000",
+    "termsError": null,
+    "tickSpacing": 200
+  }
+}

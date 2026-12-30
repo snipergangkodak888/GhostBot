@@ -156,6 +156,7 @@ function solveMarketCap(request: LaunchReportRequest, target: number): LaunchRep
     let low = samples[i - 1].control, high = samples[i].control
     let a = samples[i - 1].report, b = samples[i].report
     if (mc(a) > target || mc(b) < target) continue
+    if (['xlayer-vect', 'xlayer-flap'].includes(request.modelId) && low === 79 * scale && high === 80 * scale) continue
     while (high - low > 1) {
       const middle = Math.floor((low + high) / 2), report = requireQuote(evaluate(middle))
       if (close(report)) return report
@@ -234,6 +235,9 @@ function solveBudget(input: LaunchQuoteInput, request: LaunchReportRequest, proj
   }
   if (!best) {
     const minimumUsd = valid(first) ? Number(formatAmount(quoteTotal(input, first), funds.decimals)) * funds.usdPrice : null
+    if (minimumUsd != null && request.chain === 'X Layer') {
+      throw new Error(`This budget is too low. Approximately ${compactUsd(minimumUsd)} is needed for MM, launch costs${input.initialLp ? ' and initial LP' : ''} before supply accumulation. Increase the budget or reduce the MM reserve.`)
+    }
     throw new Error(minimumUsd == null ? 'No supply purchase fits this budget and launch configuration.' : `This budget is too low. Approximately ${compactUsd(minimumUsd)} is needed for aged wallets, MM, launch costs${input.initialLp ? ' and initial LP' : ''} before supply accumulation. Increase the budget or reduce the wallet count or MM reserve.`)
   }
   return requireQuote(best)
@@ -295,7 +299,7 @@ function projectLaunchQuote(input: LaunchQuoteInput, report: LaunchReport): Laun
   const add = (key: string, amount: bigint, label: string) => lines.push({ key, amount: formatAmount(amount, decimals), raw: amount.toString(), label })
   add('accumulation', BigInt(raw.funding) - BigInt(raw.initialLiquidity), 'for supply accumulation')
   if (BigInt(raw.initialLiquidity)) add('lp', BigInt(raw.initialLiquidity), 'for initial LP')
-  add('aged', BigInt(raw.agedWallets), 'for aged wallets + Husher funding')
+  add('aged', BigInt(raw.agedWallets), venue.chainId === 'xlayer' ? 'for fresh wallets' : 'for aged wallets + Husher funding')
   const mm = input.mmLiquidity == null ? BigInt(raw.injectionLiquidity!) : parseAmount(plainAmount(input.mmLiquidity), decimals, 'MM liquidity')
   add('mm', mm, `designated for initial MM trading liquidity${input.mmLiquidity == null ? '' : ' (custom)'}`)
   const capitalTotalRaw = BigInt(raw.funding) + BigInt(raw.agedWallets) + mm

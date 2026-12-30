@@ -1,3 +1,6 @@
+import { isXLayer, validateXLayerProfile } from './xlayer'
+import { calculateVect, VECT_NATIVE_TERMS } from './xlayer-vect'
+import { validateXLayerV4, V4_NATIVE_TERMS } from './xlayer-v4'
 import { calculateMeteora, isMeteora } from './meteora'
 import { applyStockFunding } from './stock-funding-math'
 import { calculateSolana, graduationCounts } from './adapters-solana'
@@ -46,7 +49,10 @@ export function validateRequest(request: LaunchReportRequest): void {
   if (!request.terms || typeof request.terms !== 'object' || Array.isArray(request.terms) || JSON.stringify(request.terms).length > 50000) throw new Error('Model terms must be a JSON object smaller than 50 KB')
   const op = request.operations
   if (!op || op.currencySymbol !== request.quote.symbol) throw new Error('Operating allowances need automatic conversion into the quote currency. Generate with current settings before using snapshot mode.')
-  assertCount(op.buyerCount, 'Buyer count', isMeteora(request.modelId) ? 200 : 64, 1)
+  const buyerLimit = request.modelId === 'xlayer-vect' ? VECT_NATIVE_TERMS.bundleWalletLimit
+    : request.modelId === 'xlayer-uniswap-v4' ? V4_NATIVE_TERMS.maxBundleWallets
+    : isMeteora(request.modelId) ? 200 : 64
+  assertCount(op.buyerCount, 'Buyer count', buyerLimit, 1)
   if (op.injectionWalletCount !== undefined) {
     if (!isMeteora(request.modelId)) throw new Error('Separate injection wallet counts are supported for Meteora only.')
     assertCount(op.injectionWalletCount, 'Injection wallet count', 10000)
@@ -59,6 +65,7 @@ export function validateRequest(request: LaunchReportRequest): void {
   if (typeof op.retainedPct !== 'number' || !Number.isFinite(op.retainedPct) || op.retainedPct < 0 || op.retainedPct >= 100) throw new Error('Retained supply must be between 0 and 100% exclusive')
   if (typeof op.includeInitialLiquidity !== 'boolean') throw new Error('Specify whether the funding total includes initial liquidity')
   for (const key of MONEY_KEYS) parseAmount(op[key], request.quote.decimals, key)
+  if (isXLayer(request.modelId)) validateXLayerProfile(request)
   const fixedWalletPrice = getAgedWalletUnitAmount(request.quote.symbol)
   if (fixedWalletPrice !== undefined && parseAmount(op.agedWalletUnitAmount, request.quote.decimals) !== parseAmount(fixedWalletPrice, request.quote.decimals)) throw new Error(`Ghost aged-wallet pricing is fixed at ${fixedWalletPrice} ${request.quote.symbol} per wallet`)
   if (!fixedWalletPrice && op.agedWalletCount > 0 && parseAmount(op.agedWalletUnitAmount, request.quote.decimals) === 0n) throw new Error('Ghost wallet pricing must be converted automatically by choosing a native funding currency, or use zero wallets.')
@@ -130,11 +137,10 @@ function v2Adapter(context: AdapterContext): AdapterResult {
   return { buyRaw, actualBaseRaw, initialLiquidityRaw: liquidityRaw, fdvQuote: Number(quoteReserve) / 10 ** request.quote.decimals / Number(baseReserve) * Number(supplyRaw), phase: 'Constant-product pool', details: { buys, finalQuoteRaw: quoteReserve, finalBaseRaw: baseReserve }, warnings: ['V2 model assumes the entire trade fee stays in pool reserves and the token has no transfer tax.'] }
 }
 
-function v3Adapter(context: AdapterContext): AdapterResult {
+function fullRangeAdapter(context: AdapterContext, tokenIsToken0 = context.request.terms.tokenIsToken0 !== false): AdapterResult {
   const { request, liquidityRaw, supplyRaw, retainedRaw, targetRaw } = context
   if (liquidityRaw <= 0n) throw new Error('Initial quote liquidity must be positive')
   const feePips = integerTerm(request.terms, 'feePips', undefined, 999999) as UniswapV3FeeTier
-  const tokenIsToken0 = request.terms.tokenIsToken0 !== false
   const baseInventory = supplyRaw - retainedRaw
   const position = buildUniswapV3FullRangePosition({ amount0Desired: tokenIsToken0 ? baseInventory : liquidityRaw, amount1Desired: tokenIsToken0 ? liquidityRaw : baseInventory, feeTier: feePips })
   let state = { liquidity: position.liquidity, sqrtPriceX96: position.sqrtPriceX96, sqrtPriceLowerX96: getUniswapV3SqrtRatioAtTick(position.tickLower), sqrtPriceUpperX96: getUniswapV3SqrtRatioAtTick(position.tickUpper) }
@@ -148,16 +154,38 @@ function v3Adapter(context: AdapterContext): AdapterResult {
   }
   const ratio = (Number(state.sqrtPriceX96) / 2 ** 96) ** 2
   const priceRaw = tokenIsToken0 ? ratio : 1 / ratio
-  return { buyRaw, actualBaseRaw, initialLiquidityRaw: tokenIsToken0 ? position.actualAmount1 : position.actualAmount0, fdvQuote: priceRaw * Number(supplyRaw) / 10 ** request.quote.decimals, phase: 'Full-range concentrated pool', details: { position, buys, finalState: state }, warnings: ['V3 report models a newly created single full-range position; it does not simulate an existing pool with multiple initialized ranges or transfer-tax tokens.'] }
+  return { buyRaw, actualBaseRaw, initialLiquidityRaw: tokenIsToken0 ? position.actualAmount1 : position.actualAmount0, fdvQuote: priceRaw * Number(supplyRaw) / 10 ** request.quote.decimals, phase: 'Full-range concentrated pool', details: { position, buys, finalState: state }, warnings: request.modelId === 'xlayer-uniswap-v4' ? [] : ['V3 report models a newly created single full-range position; it does not simulate an existing pool with multiple initialized ranges or transfer-tax tokens.'] }
 }
 
 function adapter(context: AdapterContext): AdapterResult {
+  const { modelId, terms } = context.request
+  if (isXLayer(modelId)) {
+    const snapshot = terms._snapshot as { modelId?: string; chainId?: number } | undefined
+    if (snapshot?.modelId !== modelId || snapshot.chainId !== 196) throw new Error('Refresh the X Layer terms before calculating.')
+    if (modelId === 'xlayer-vect') return calculateVect(context)
+    if (modelId === 'xlayer-uniswap-v4') {
+      validateXLayerV4(context)
+      return fullRangeAdapter(context)
+    }
+    if (modelId === 'xlayer-uniswap-v2') {
+      if (terms.feeBps !== 30) throw new Error('X Layer V2 uses a 0.30% swap fee.')
+      return v2Adapter(context)
+    }
+    if (modelId === 'xlayer-uniswap-v3') {
+      if (terms.feePips !== 3000) throw new Error('X Layer V3 uses the 0.30% fee tier.')
+      // The token address is unknown until deployment. Budget both WOKB orderings.
+      const a = fullRangeAdapter(context, true), b = fullRangeAdapter(context, false)
+      const result = a.buyRaw + a.initialLiquidityRaw! >= b.buyRaw + b.initialLiquidityRaw! ? a : b
+      return { ...result, fdvQuote: Math.min(a.fdvQuote!, b.fdvQuote!), details: { ...result.details, tokenIsToken0: result === a },
+        warnings: ['Funding covers both token orderings. MC shows the lower modeled outcome.'] }
+    }
+  }
   if (context.liquidityRaw !== 0n && !['raydium-cpmm', 'uniswap-v2', 'uniswap-v3'].includes(context.request.modelId) && !isMeteora(context.request.modelId)) throw new Error('This launch model derives its opening liquidity; remove the initial-liquidity sweep')
   if (isMeteora(context.request.modelId)) return calculateMeteora(context)
   if (CORE_SOLANA.has(context.request.modelId)) return calculateSolana(context)
   if (context.request.modelId === 'pons') return ponsAdapter(context)
   if (context.request.modelId === 'uniswap-v2') return v2Adapter(context)
-  if (context.request.modelId === 'uniswap-v3') return v3Adapter(context)
+  if (context.request.modelId === 'uniswap-v3') return fullRangeAdapter(context)
   return calculateEvm(context)
 }
 
@@ -169,8 +197,10 @@ export function calculateLaunchReport(request: LaunchReportRequest): LaunchRepor
   const operationalRaw = amount('setupAmount') + amount('buyerGasAmount') * BigInt(op.buyerCount) + amount('cleanupAmount') + amount('holderAmount') * BigInt(op.holderCount) + amount('tipAmount') + amount('launchFeeAmount')
   const retainedRaw = percentRaw(supplyRaw, op.retainedPct)
   const warnings = ['Scenario estimates use the supplied terms and ordered purchases; they are not executable transaction quotes.']
+  if (isXLayer(request.modelId)) warnings.push('Excludes Sumo tickets and any separate service charges.')
   if (request.quote.usdPrice === undefined) warnings.push('No USD exchange rate was supplied; all financial totals remain in quote currency.')
-  if (request.termsSource?.kind === 'snapshot') {
+  if (isXLayer(request.modelId)) warnings.push('Saved venue settings. Confirm launch terms before execution.')
+  else if (request.termsSource?.kind === 'snapshot') {
     const age = request.termsSource.asOf ? Date.now() - Date.parse(request.termsSource.asOf) : Infinity
     warnings.push(age >= 0 && age < 30 * 60 * 1000
       ? `Network snapshot recorded at ${request.termsSource.asOf}; these exact inputs are retained with the report.`
@@ -207,18 +237,18 @@ export function calculateLaunchReport(request: LaunchReportRequest): LaunchRepor
     rows.push(row)
   }
   const report: LaunchReport = {
-    schemaVersion: 1, modelVersion: MODEL_VERSION, sourceVersion: isMeteora(request.modelId) ? 'meteora-damm-v2-sdk@1.5.1 / Ghost integer adapter' : `${sourceManifest.package}@${sourceManifest.version}`, sourceHashes: isMeteora(request.modelId) ? {} : sourceManifest.files, pricingVersion: GHOST_PRICING_VERSION,
+    schemaVersion: 1, modelVersion: MODEL_VERSION, sourceVersion: request.modelId === 'xlayer-vect' ? 'Ghost VECT curve v1 + @sumo/amm-math V2' : isMeteora(request.modelId) ? 'meteora-damm-v2-sdk@1.5.1 / Ghost integer adapter' : `${sourceManifest.package}@${sourceManifest.version}`, sourceHashes: isMeteora(request.modelId) ? {} : sourceManifest.files, pricingVersion: GHOST_PRICING_VERSION,
     generatedAt: new Date().toISOString(), title: request.title, ...(request.client ? { client: request.client } : {}), modelId: request.modelId, request: structuredClone(request), rows, warnings,
     assumptions: [
       `Network: ${request.chain || 'As specified by the supplied launch configuration'}.`,
       `Control includes ${op.retainedPct}% retained allocation; ordered purchases use up to ${op.buyerCount} buyers.${request.modelId === 'pons' && op.curveBuyerCount ? ` Pons uses ${op.curveBuyerCount} curve buyers, plus ${op.poolBuyerCount} buyers only for post-graduation purchases; gas is budgeted for participating buyers.` : ''}`,
       request.fundingConversion ? `Native ${request.fundingConversion.nativeOperations.currencySymbol} allowances were converted automatically into ${op.currencySymbol} at ${request.fundingConversion.nativeUsdPrice} USD per native coin and ${request.fundingConversion.quoteUsdPrice} USD per quote unit; ${request.fundingConversion.asOf}. Each allowance is rounded up to the quote currency's smallest unit.` : `All operating allowances are in ${op.currencySymbol}.`,
       `Operating allowance = setup ${op.setupAmount} + participating buyers × buyer gas ${op.buyerGasAmount} + cleanup ${op.cleanupAmount} + ${op.holderCount} × holder funding ${op.holderAmount} + tip ${op.tipAmount} + launch fee ${op.launchFeeAmount}.`,
-      request.fundingConversion ? `Aged wallets = ${op.agedWalletCount} × ${request.fundingConversion.nativeOperations.agedWalletUnitAmount} ${request.fundingConversion.nativeOperations.currencySymbol}; fixed Ghost commercial pricing, converted to ${op.agedWalletUnitAmount} ${request.quote.symbol} each.` : `Aged wallets = ${op.agedWalletCount} × ${op.agedWalletUnitAmount} ${request.quote.symbol}; ${getAgedWalletUnitAmount(request.quote.symbol) ? 'fixed Ghost commercial pricing' : 'explicit quote-currency allowance'}.`,
+      isXLayer(request.modelId) ? 'Fresh wallets. No acquisition or Husher fee.' : request.fundingConversion ? `Aged wallets = ${op.agedWalletCount} × ${request.fundingConversion.nativeOperations.agedWalletUnitAmount} ${request.fundingConversion.nativeOperations.currencySymbol}; fixed Ghost commercial pricing, converted to ${op.agedWalletUnitAmount} ${request.quote.symbol} each.` : `Aged wallets = ${op.agedWalletCount} × ${op.agedWalletUnitAmount} ${request.quote.symbol}; ${getAgedWalletUnitAmount(request.quote.symbol) ? 'fixed Ghost commercial pricing' : 'explicit quote-currency allowance'}.`,
       `Provider fee ${op.providerFeeBps} bps is grossed up on purchases, included liquidity, operating allowances and model reserves; recipient buffers and source gas are then added.`,
       injectionPolicyNote(request),
       ...(request.injectionLiquidity && request.injectionLiquidity.referenceSymbol !== request.quote.symbol ? [`Injection conversion: 1 ${request.injectionLiquidity.referenceSymbol} = $${request.injectionLiquidity.referenceUsdPrice}; 1 ${request.quote.symbol} = $${request.injectionLiquidity.quoteUsdPrice}. Reference rate recorded ${request.injectionLiquidity.asOf}.`] : []),
-      'Total = launch funding + aged wallets + injection / MM liquidity. The MM reserve is held separately; it does not change modeled purchases or MC and is not subject to the launch funding provider fee.',
+      isXLayer(request.modelId) ? 'Total = launch funding + injection / MM liquidity.' : 'Total = launch funding + aged wallets + injection / MM liquidity. The MM reserve is held separately; it does not change modeled purchases or MC and is not subject to the launch funding provider fee.',
       'Funding is capital required, not irreversible expense. Liquidity, holder balances and unused reserves remain assets.',
       'MC (market cap) = spot price after the modeled buys × total token supply.',
     ],

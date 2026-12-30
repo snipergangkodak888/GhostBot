@@ -1,3 +1,4 @@
+import { isXLayer } from './xlayer'
 import type { LaunchReport } from './types'
 import { formatAmount, parseAmount } from './utils'
 import { launchTaxLabel } from './tax'
@@ -35,6 +36,9 @@ export function launchReportFootnotes(report: LaunchReport): string[] {
   const supply = op.retainedPct > 0 ? `purchased tokens + ${op.retainedPct}% team allocation` : 'purchased tokens'
   const policy = request.injectionLiquidity
   const cautions = launchReportCautions(report)
+  if (isXLayer(request.modelId)) {
+    cautions.unshift(`Launch funding includes ${op.buyerCount} buyer buffers of ${op.buyerGasAmount} OKB each${Number(op.setupAmount) ? ' and ' + op.setupAmount + ' OKB for setup' : ''}.`)
+  }
   if (request.stockQuoteId) {
     const tax = request.terms.stockQuoteTax as { basisPoints?: number } | undefined
     cautions.push(`Stock conversion: 2% slippage allowance + 0.5% treasury fee.${tax?.basisPoints ? ` Quote tax ${tax.basisPoints / 100}% included.` : ''}`)
@@ -44,9 +48,9 @@ export function launchReportFootnotes(report: LaunchReport): string[] {
       : '1.3 ETH through $300k MC; 2 ETH at $500k; $10k at $1m (min. 2 ETH). Scales between and above.'
   return [
     `SUPPLY: ${supply}. MC = price after buys × total supply.${launchTaxLabel(request) ? ` ${launchTaxLabel(request)}.` : ''}`,
-    `AGED WALLETS: ${op.agedWalletCount} × ${wallet.agedWalletUnitAmount} ${wallet.currencySymbol} = ${walletTotal} ${wallet.currencySymbol}${converted}.`,
+    isXLayer(request.modelId) ? 'FRESH WALLETS · No wallet purchase charge.' : `AGED WALLETS: ${op.agedWalletCount} × ${wallet.agedWalletUnitAmount} ${wallet.currencySymbol} = ${walletTotal} ${wallet.currencySymbol}${converted}.`,
     `MM LIQUIDITY: ${mm}${policy && !request.stockQuoteId && policy.referenceSymbol !== request.quote.symbol ? ` Converted to ${request.quote.symbol}.` : ''}`,
-    policy ? 'TOTAL: Launch funding + aged wallets + MM liquidity. MM is separate from the initial pool; unused reserves remain capital.'
+    isXLayer(request.modelId) ? `TOTAL · Launch funding${policy ? ' + MM reserve' : ''}. Unused reserves remain capital.` : policy ? 'TOTAL: Launch funding + aged wallets + MM liquidity. MM is separate from the initial pool; unused reserves remain capital.'
       : 'TOTAL: Launch funding + aged wallets. Unused reserves remain capital.',
     ...(cautions.length ? [`NOTES: ${cautions.join(' ')}`] : []),
   ]

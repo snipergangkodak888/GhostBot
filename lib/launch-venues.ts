@@ -40,11 +40,11 @@ const EXTRA_OPERATIONAL_VENUES: OperationalLaunchVenue[] = [
     symbol: "ETH",
     calculatorSupported: false,
   },
-  { id: "vect", chainId: "xlayer", name: "VECT", symbol: "OKB", calculatorSupported: false },
-  { id: "flap-xlayer", chainId: "xlayer", name: "Flap", symbol: "OKB", calculatorSupported: false },
-  { id: "uni-xlayer-v2", chainId: "xlayer", name: "Uniswap V2", symbol: "OKB", calculatorSupported: false },
-  { id: "uni-xlayer-v3", chainId: "xlayer", name: "Uniswap V3", symbol: "OKB", calculatorSupported: false },
-  { id: "uni-xlayer-v4", chainId: "xlayer", name: "Uniswap V4", symbol: "OKB", calculatorSupported: false },
+  { id: "vect", chainId: "xlayer", name: "VECT", symbol: "OKB", calculatorSupported: true },
+  { id: "flap-xlayer", chainId: "xlayer", name: "Flap", symbol: "OKB", calculatorSupported: true },
+  { id: "uni-xlayer-v2", chainId: "xlayer", name: "Uniswap V2", symbol: "OKB", calculatorSupported: true },
+  { id: "uni-xlayer-v3", chainId: "xlayer", name: "Uniswap V3", symbol: "OKB", calculatorSupported: true },
+  { id: "uni-xlayer-v4", chainId: "xlayer", name: "Uniswap V4", symbol: "OKB", calculatorSupported: true },
 ]
 
 export const OPERATIONAL_LAUNCH_VENUES: OperationalLaunchVenue[] = [

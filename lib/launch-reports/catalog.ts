@@ -1,6 +1,7 @@
 import type { LaunchReportRequest, ModelCatalogEntry, ModelPreset } from './types'
 import { meteoraWalletOperations } from './meteora'
 import { createGhostOperations } from './pricing'
+import { XLAYER_PRESETS, isXLayer } from './xlayer'
 import { EVM_PRESETS } from './catalog-evm'
 
 const SNAPSHOT_DATE = '2026-09-19T23:13:00Z'
@@ -82,15 +83,18 @@ const CORE_PRESETS: Record<string, ModelPreset> = {
   'uniswap-v3': { label: 'Uniswap V3 · full range', group: 'DEX math', description: 'Single full-range position with canonical integer rounding.', requiresLiquidity: true, request: v3 },
 }
 
+const PRESETS: Record<string, ModelPreset> = { ...CORE_PRESETS, ...EVM_PRESETS, ...XLAYER_PRESETS }
+
 export function getModelCatalog(): ModelCatalogEntry[] {
-  return Object.entries({ ...CORE_PRESETS, ...EVM_PRESETS }).map(([id, preset]) => ({ id, label: preset.label, description: preset.description, group: preset.group ?? 'EVM launchpads', requiresLiquidity: preset.requiresLiquidity ?? false }))
+  return Object.entries(PRESETS).map(([id, preset]) => ({ id, label: preset.label, description: preset.description, group: preset.group ?? 'EVM launchpads', requiresLiquidity: preset.requiresLiquidity ?? false }))
 }
 export const listModels = getModelCatalog
 
 export function createDefaultRequest(modelId: string): LaunchReportRequest {
-  const preset = ({ ...CORE_PRESETS, ...EVM_PRESETS })[modelId]
+  const preset = PRESETS[modelId]
   if (!preset) throw new Error(`Unknown launch model: ${modelId}`)
   const request = structuredClone(preset.request)
+  if (isXLayer(modelId)) return request
   request.chain = ['pumpfun','pumpfun-custom','launchlab','stonkfun','raydium-cpmm', 'meteora-damm-v2', 'meteora-damm-v2-usdc'].includes(modelId) ? 'Solana'
     : modelId === 'flap' || modelId === 'fourmeme' ? 'BNB Chain'
     : modelId.startsWith('uniswap-') ? 'User-selected EVM network'

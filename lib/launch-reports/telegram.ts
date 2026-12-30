@@ -1,3 +1,4 @@
+import { isXLayer, XLAYER_PRESETS } from './xlayer'
 import { isMeteora, validateBundleWalletCount } from './meteora'
 import { supportsStockPairs, validateStockId, resolveStockPair } from './stock-pairs'
 import { fundStockReport } from './stock-funding'
@@ -34,6 +35,7 @@ function checkedSelection(selection: LaunchMathSelection): LaunchMathSelection &
     throw new Error('Choose an initial liquidity amount from the Launch Math menu.')
   }
   if (selection.taxPercent != null) validateLaunchTax(selection.modelId, selection.taxPercent, selection.stockQuoteId)
+  if (isXLayer(selection.modelId) && selection.agedWalletCount != null) throw new Error('X Layer uses fresh wallets only.')
   if (selection.agedWalletCount != null) (isMeteora(selection.modelId) ? validateBundleWalletCount : validateAgedWalletCount)(selection.agedWalletCount)
   return { modelId: selection.modelId, liquidity, ...(selection.stockQuoteId ? { stockQuoteId: selection.stockQuoteId } : {}), ...(selection.taxPercent == null ? {} : { taxPercent: selection.taxPercent }), ...(selection.agedWalletCount == null ? {} : { agedWalletCount: selection.agedWalletCount }) }
 }
@@ -57,6 +59,7 @@ export function parseLaunchMathCallback(data: unknown): LaunchMathAction | null 
     if (parts.length >= 5 && !(parts.length >= 6 && parts[4] === '') && !/^\d+(?:\.\d{1,2})?$/.test(parts[4])) return null
     if (parts.length >= 6 && !(parts.length === 7 && parts[5] === '') && !/^\d+$/.test(parts[5])) return null
     const selection = checkedSelection({ modelId: parts[2], liquidity: parts[3], ...(parts.length >= 5 && parts[4] !== '' ? { taxPercent: Number(parts[4]) } : {}), ...(parts.length >= 6 && parts[5] !== '' ? { agedWalletCount: Number(parts[5]) } : {}), ...(parts.length === 7 ? { stockQuoteId: parts[6] } : {}) })
+    if (parts[1] === 'wallets' && isXLayer(selection.modelId)) return null
     if (parts[1] === 'pair' && !supportsStockPairs(selection.modelId)) return null
     if (parts[1] === 'tax' && !launchTaxConfig(selection.modelId, selection.stockQuoteId)?.custom) return null
     return { action: parts[1] as 'review' | 'generate' | 'tax' | 'wallets' | 'pair', selection }
@@ -68,7 +71,7 @@ export function launchMathHomeView(): LaunchMathView {
     text: 'Ghost Launch Math\n\nChoose a network, then a venue. I’ll prepare a client-ready image comparing the funding needed at different levels of token ownership.\n\nWallet prices, standard launch settings and USD conversion are handled for you.',
     replyMarkup: { inline_keyboard: [
       [{ text: 'Solana', callback_data: 'lm:group:solana' }, { text: 'BNB Chain', callback_data: 'lm:group:bnb' }],
-      [{ text: 'Robinhood Chain', callback_data: 'lm:group:robinhood' }],
+      [{ text: 'Robinhood Chain', callback_data: 'lm:group:robinhood' }, { text: 'X Layer', callback_data: 'lm:group:xlayer' }],
       [{ text: 'DEX examples · ETH', callback_data: 'lm:group:dex' }],
     ] },
   }
@@ -125,12 +128,14 @@ export function launchMathReviewView(selection: LaunchMathSelection): LaunchMath
     `Ghost Launch Math · ${venueName(checked.modelId)}`,
     '',
     `Compare token ownership: ${request.targetsPct.map(target => `${target}%`).join(', ')}.`,
-    `Every total includes ${walletLine(request)}.`,
+    ...(isXLayer(checked.modelId)
+      ? ['X Layer · Fresh wallets at no charge.', XLAYER_PRESETS[checked.modelId].description, 'Separate Sumo charges are excluded.']
+      : [`Every total includes ${walletLine(request)}.`]),
   ]
   if (!checked.stockQuoteId && request.quote.symbol !== request.operations.currencySymbol) lines.push(`Native operating and wallet costs convert into ${request.quote.symbol} automatically.`)
   if (request.liquidityAmounts?.length) {
     lines.push(`Initial liquidity: ${request.liquidityAmounts.join(' / ')} ${request.quote.symbol} (included in funding).`)
-    lines.push(`${request.operations.retainedPct}% of tokens are kept by the team; the report includes them in ownership.`)
+    if (request.operations.retainedPct) lines.push(`${request.operations.retainedPct}% of tokens are kept by the team; the report includes them in ownership.`)
   }
   lines.push(injectionReference(checked.modelId) === 'SOL'
     ? 'Injection / MM liquidity: 30 SOL through $500k MC, scaling above; added to each total.'
@@ -140,11 +145,11 @@ export function launchMathReviewView(selection: LaunchMathSelection): LaunchMath
   if (['fourmeme', 'lunch-v4-tax'].includes(checked.modelId)) lines.push('Standard example: 0% creator buy tax.')
   if (checked.modelId === 'sushi-launchpad') lines.push('Uses the V1 launch model.')
   if (hasNoOperatingAllowances(request)) lines.push(operatingExclusionNote)
-  lines.push('', isDex ? 'Current USD prices load when you generate.' : 'Current launch settings and USD prices load when you generate.')
+  lines.push('', isXLayer(request.modelId) ? 'Saved venue settings with live OKB and ETH prices.' : isDex ? 'Current USD prices load when you generate.' : 'Current launch settings and USD prices load when you generate.')
   lines.push('The image shows estimated funding, fees and reserves. It does not launch a token or move funds.')
   const keyboard: LaunchMathButton[][] = [[{ text: '📊 Generate image', callback_data: selectionData('generate', checked) }]]
   if (supportsStockPairs(checked.modelId)) keyboard.push([{ text: 'Change pair', callback_data: selectionData('pair', checked) }])
-  keyboard.push([{ text: `Change ${isMeteora(request.modelId) ? 'bundle' : 'aged'} wallets (${isMeteora(request.modelId) ? request.operations.buyerCount : request.operations.agedWalletCount})`, callback_data: selectionData('wallets', checked) }])
+  if (!isXLayer(request.modelId)) keyboard.push([{ text: `Change ${isMeteora(request.modelId) ? 'bundle' : 'aged'} wallets (${isMeteora(request.modelId) ? request.operations.buyerCount : request.operations.agedWalletCount})`, callback_data: selectionData('wallets', checked) }])
   const tax = launchTaxConfig(checked.modelId, checked.stockQuoteId)
   if (tax) {
     if (tax.custom) keyboard.push([{ text: `Change ${tax.label.toLowerCase()}`, callback_data: selectionData('tax', checked) }])
@@ -166,7 +171,7 @@ export function launchMathReviewView(selection: LaunchMathSelection): LaunchMath
 export function launchMathProgressView(selection: LaunchMathSelection): LaunchMathView {
   const checked = checkedSelection(selection)
   return {
-    text: `Preparing your ${venueName(checked.modelId)} image…\n\nI’m checking the latest settings, calculating the scenarios and preparing the report. This usually takes a few seconds. The image will appear here when ready.`,
+    text: `Preparing your ${venueName(checked.modelId)} image…\n\nI’m checking prices, calculating the scenarios and preparing the report. This usually takes a few seconds. The image will appear here when ready.`,
     replyMarkup: { inline_keyboard: [] },
   }
 }
@@ -176,7 +181,7 @@ export function launchMathErrorView(selection: LaunchMathSelection, reason: 'gen
   return {
     text: reason === 'delivery'
       ? `Your ${venueName(checked.modelId)} report was calculated, but Telegram could not receive the image. Please try again.`
-      : `I couldn’t prepare the ${venueName(checked.modelId)} image with the latest settings. No estimate was sent. Please try again in a moment.`,
+      : `I couldn’t prepare the ${venueName(checked.modelId)} image with current prices. No estimate was sent. Please try again in a moment.`,
     replyMarkup: { inline_keyboard: [
       [{ text: 'Try again', callback_data: selectionData('generate', checked) }],
       [{ text: '← Change venue', callback_data: `lm:group:${groupFor(checked.modelId)}` }],
@@ -189,7 +194,7 @@ export function launchMathResultCaption(report: LaunchReport): string {
   const missing = report.rows.length - available
   return [
     `Ghost · ${venueName(report.modelId)}${report.request.stockQuoteId ? ` · ${report.request.quote.symbol} pair` : ''}${launchTaxLabel(report.request) ? ` · ${launchTaxLabel(report.request)}` : ''}`,
-    `${available} scenarios · ${report.request.operations.agedWalletCount} aged wallets${report.request.injectionLiquidity ? ' + MM liquidity' : ''} included.`,
+    isXLayer(report.modelId) ? `X Layer · ${available} scenarios · Fresh wallets at no charge.` : `${available} scenarios · ${report.request.operations.agedWalletCount} aged wallets${report.request.injectionLiquidity ? ' + MM liquidity' : ''} included.`,
     !report.request.injectionLiquidity ? 'MM excluded from this saved report; refresh to include.' : '',
     launchReportCautions(report).filter(note => /excluded|excludes|refresh/i.test(note)).join(' '),
     missing ? `${missing} unavailable scenario${missing === 1 ? '' : 's'} marked in the image.` : '',
